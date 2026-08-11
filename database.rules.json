@@ -1,0 +1,44 @@
+{
+  "rules": {
+    "users": {
+      ".read": true,
+      "$uid": {
+        ".write": true
+      }
+    },
+    "loans": {
+      ".read": true,
+      ".write": true,
+      ".indexOn": ["userId", "borrowerId", "status", "loanStatus"]
+    },
+    "payments": {
+      ".read": true,
+      ".write": true,
+      ".indexOn": ["userId", "borrowerId", "loanId", "status", "paymentStatus"]
+    },
+    "fines": {
+      ".read": true,
+      ".write": true,
+      ".indexOn": ["userId", "borrowerId", "loanId", "status"]
+    },
+    "agreements": {
+      ".read": true,
+      ".write": true,
+      ".indexOn": ["userId", "borrowerId", "status"]
+    },
+    "digitalSeats": {
+      ".read": true,
+      ".write": true,
+      ".indexOn": ["userId", "borrowerId", "loanId", "paymentId"]
+    },
+    "notifications": {
+      ".read": true,
+      ".write": true,
+      ".indexOn": ["userId", "borrowerId", "read"]
+    },
+    "settings": {
+      ".read": true,
+      ".write": true
+    }
+  }
+}
