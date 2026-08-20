@@ -101,6 +101,7 @@ export default function AnimatedSidebar({
     { label: 'Signed Agreements', icon: '📜', key: 'Agreements', screen: 'AgreementsTab' },
     { label: 'Calendar', icon: '📅', key: 'Calendar', screen: 'CalendarTab' },
     { label: 'Notifications', icon: '🔔', key: 'Notifications', screen: 'ReportsTab', badge: unreadNotifsCount > 0 ? String(unreadNotifsCount) : undefined },
+    { label: 'Login History (Audit Log)', icon: '🔒', key: 'LoginHistory', screen: 'LoginHistoryTab' },
     { label: 'Profile', icon: '👤', key: 'Profile', screen: 'ProfileTab' },
     { label: 'Settings', icon: '⚙️', key: 'Settings', screen: 'SettingsTab' },
   ];

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, ScrollView, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, ScrollView, StyleSheet, TouchableOpacity, useWindowDimensions } from 'react-native';
 import { Text, Card, Chip, useTheme, Button } from 'react-native-paper';
 import { useSelector } from 'react-redux';
 import { RootState } from '../../redux/store';
@@ -7,6 +7,7 @@ import AnimatedSidebar from '../../components/AnimatedSidebar';
 
 export default function UserNotificationsScreen({ navigation }: any) {
   const theme = useTheme();
+  const { width } = useWindowDimensions();
   const currentUser = useSelector((state: RootState) => state.auth.currentUser);
   const notifications = useSelector((state: RootState) => state.thandal.notifications);
 
@@ -22,7 +23,7 @@ export default function UserNotificationsScreen({ navigation }: any) {
   );
 
   return (
-    <View style={{ flex: 1, backgroundColor: '#f8fafc' }}>
+    <View style={styles.mainWrapper}>
       <AnimatedSidebar
         isOpen={isDrawerOpen}
         onClose={() => setIsDrawerOpen(false)}
@@ -30,17 +31,16 @@ export default function UserNotificationsScreen({ navigation }: any) {
         activeNav="Notifications"
       />
 
-      <ScrollView contentContainerStyle={styles.container}>
-        {/* Top Header */}
-        <View style={styles.topHeader}>
-          <TouchableOpacity onPress={() => setIsDrawerOpen(true)}>
+      <ScrollView contentContainerStyle={styles.contentContainer} showsVerticalScrollIndicator={false}>
+        {/* Mobile Header Bar */}
+        <View style={styles.topHeaderBar}>
+          <TouchableOpacity onPress={() => setIsDrawerOpen(true)} style={styles.hamburgerBtn}>
             <Text style={{ fontSize: 24, color: '#312e81', fontWeight: 'bold' }}>☰</Text>
           </TouchableOpacity>
-          <View>
-            <Text style={styles.headerTitle}>🔔 Alerts & Notifications</Text>
+          <View style={{ flex: 1, marginLeft: 8 }}>
+            <Text style={styles.headerTitle}>🔔 Notifications</Text>
             <Text style={styles.headerSubtitle}>Real-time updates for {currentUser?.username || 'you'}</Text>
           </View>
-          <View style={{ width: 24 }} />
         </View>
 
         {myNotifications.length === 0 ? (
@@ -58,14 +58,16 @@ export default function UserNotificationsScreen({ navigation }: any) {
         ) : (
           myNotifications.map((n) => (
             <Card key={n.id} style={styles.card}>
-              <Card.Content>
+              <Card.Content style={{ padding: 12 }}>
                 <View style={styles.headerRow}>
-                  <Text style={{ fontSize: 15, fontWeight: 'bold', color: '#0f172a' }}>{n.title}</Text>
+                  <Text style={{ fontSize: 14, fontWeight: 'bold', color: '#0f172a', flex: 1, marginRight: 6 }}>
+                    {n.title}
+                  </Text>
                   <Chip compact style={{ backgroundColor: '#e0e7ff' }}>
-                    <Text style={{ fontSize: 10, color: '#312e81', fontWeight: 'bold' }}>{n.date}</Text>
+                    <Text style={{ fontSize: 9, color: '#312e81', fontWeight: 'bold' }}>{n.date}</Text>
                   </Chip>
                 </View>
-                <Text style={{ color: '#475569', fontSize: 13, marginTop: 6, lineHeight: 19 }}>
+                <Text style={{ color: '#475569', fontSize: 12, marginTop: 4, lineHeight: 18 }}>
                   {n.message}
                 </Text>
               </Card.Content>
@@ -78,31 +80,39 @@ export default function UserNotificationsScreen({ navigation }: any) {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    padding: 16,
-    maxWidth: 700,
+  mainWrapper: {
+    flex: 1,
+    backgroundColor: '#f8fafc',
+  },
+  contentContainer: {
+    padding: 12,
+    maxWidth: 480,
     alignSelf: 'center',
     width: '100%',
+    paddingBottom: 24,
   },
-  topHeader: {
+  topHeaderBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 16,
+    marginBottom: 12,
+  },
+  hamburgerBtn: {
+    padding: 6,
   },
   headerTitle: {
-    fontSize: 20,
+    fontSize: 18,
     fontWeight: 'bold',
     color: '#0f172a',
   },
   headerSubtitle: {
-    fontSize: 12,
+    fontSize: 11,
     color: '#64748b',
   },
   card: {
-    marginBottom: 12,
     borderRadius: 14,
     backgroundColor: '#ffffff',
+    marginBottom: 10,
+    width: '100%',
   },
   headerRow: {
     flexDirection: 'row',

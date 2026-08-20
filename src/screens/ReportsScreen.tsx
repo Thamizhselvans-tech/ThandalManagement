@@ -1,74 +1,145 @@
 import React, { useState } from 'react';
-import { View, ScrollView, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, ScrollView, StyleSheet, TouchableOpacity, useWindowDimensions, Alert } from 'react-native';
 import { Text, Card, Button, useTheme, Surface, Chip } from 'react-native-paper';
 import { useSelector } from 'react-redux';
 import { RootState } from '../redux/store';
 import { downloadDocument } from '../utils/pdfGenerator';
+import {
+  downloadComprehensiveFinancialReport,
+  downloadBorrowersExcelReport,
+  downloadPaymentsExcelReport,
+  downloadCsvFile,
+} from '../utils/excelGenerator';
 import AnimatedSidebar from '../components/AnimatedSidebar';
 
 export default function ReportsScreen({ navigation }: any) {
   const theme = useTheme();
-  const { loans, payments, fines, users } = useSelector((state: RootState) => state.thandal);
+  const { width } = useWindowDimensions();
+  const { currentUser, role } = useSelector((state: RootState) => state.auth);
+  const currentAdminUid = currentUser?.id || currentUser?.uid || 'admin_master';
+  const adminName = currentUser?.username || 'Admin';
 
-  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
-
-  const registeredBorrowers = users.filter(
-    (u) => (u.role || 'borrower').toLowerCase() !== 'admin' && u.id !== 'user_1'
+  const { loans, payments, fines, users, digitalSeats, paymentSettings } = useSelector(
+    (state: RootState) => state.thandal
   );
 
-  const totalCapital = loans.reduce((acc, l) => acc + (l.amount || 0), 0);
-  const totalReceivables = loans.reduce((acc, l) => acc + (l.totalAmount || 0), 0);
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [exportingType, setExportingType] = useState<string | null>(null);
+
+  // STRICT MULTI-ADMIN ISOLATION:
+  // If role is admin, filter datasets strictly to currentAdminUid. If history_owner, use full set.
+  const isAdmin = role === 'admin';
+  const scopedLoans = isAdmin ? loans.filter((l) => l.adminId === currentAdminUid) : loans;
+  const scopedPayments = isAdmin ? payments.filter((p) => p.adminId === currentAdminUid) : payments;
+  const scopedFines = isAdmin ? fines.filter((f) => f.adminId === currentAdminUid) : fines;
+  const scopedSeats = isAdmin ? digitalSeats.filter((s) => s.adminId === currentAdminUid) : digitalSeats;
+
+  const associatedBorrowerIds = new Set(scopedLoans.map((l) => l.borrowerId || l.userId));
+  const scopedBorrowers = users.filter(
+    (u) =>
+      (u.role || 'borrower').toLowerCase() !== 'admin' &&
+      u.role !== 'history_owner' &&
+      (!isAdmin || associatedBorrowerIds.has(u.id))
+  );
+
+  const totalCapital = scopedLoans.reduce((acc, l) => acc + (l.amount || 0), 0);
+  const totalReceivables = scopedLoans.reduce((acc, l) => acc + (l.totalAmount || 0), 0);
   const totalProfitExpected = totalReceivables - totalCapital;
-  const totalCollected = loans.reduce((acc, l) => acc + (l.paidAmount || 0), 0);
-  const outstandingAmount = loans.reduce((acc, l) => acc + (l.remainingBalance || 0), 0);
-  const totalFinesCollected = fines.filter((f) => f.status === 'paid').reduce((acc, f) => acc + f.fineAmount, 0);
+  const totalCollected = scopedLoans.reduce((acc, l) => acc + (l.paidAmount || 0), 0);
+  const outstandingAmount = scopedLoans.reduce((acc, l) => acc + (l.remainingBalance || 0), 0);
+  const totalFinesCollected = scopedFines
+    .filter((f) => f.status === 'paid')
+    .reduce((acc, f) => acc + (f.amount || f.fineAmount || 0), 0);
 
-  const activeLoansCount = loans.filter((l) => l.status === 'active').length;
-  const settledLoansCount = loans.filter((l) => l.status === 'completed' || l.loanStatus === 'settled').length;
-  const verifiedReceiptsCount = payments.filter((p) => p.status === 'paid' || p.paymentStatus === 'verified').length;
+  const activeLoansCount = scopedLoans.filter((l) => l.status === 'active').length;
+  const settledLoansCount = scopedLoans.filter(
+    (l) => l.status === 'completed' || l.loanStatus === 'settled'
+  ).length;
+  const verifiedReceiptsCount = scopedPayments.filter(
+    (p) => p.status === 'paid' || p.paymentStatus === 'verified'
+  ).length;
 
-  const handleDownloadPdfReport = () => {
-    downloadDocument({
-      title: 'Financial Analytics & Profitability Summary',
-      docType: 'report',
-      customerName: 'THANDAL APP Admin Portfolio',
-      amount: totalCapital,
-      date: new Date().toLocaleDateString('en-IN'),
-      loanId: 'FIN-PORTFOLIO-2026',
-      adminSignature: 'Thamizhprabha Official Signature',
-    });
+  const handleDownloadPdfReport = async () => {
+    try {
+      setExportingType('pdf');
+      await downloadDocument({
+        title: `Financial Analytics & Summary - ${adminName}`,
+        docType: 'report',
+        customerName: `${adminName} Microfinance Portfolio`,
+        amount: totalCapital,
+        date: new Date().toLocaleDateString('en-IN'),
+        loanId: `FIN-${currentAdminUid.slice(-6)}-2026`,
+        adminSignature: paymentSettings?.adminSignature || `${adminName} Official Signature`,
+      });
+    } finally {
+      setExportingType(null);
+    }
   };
 
-  const handleExportCsv = () => {
-    const csvRows = [
-      ['Loan ID', 'Borrower Name', 'Principal Amount', 'Total Payable', 'Paid Amount', 'Remaining Balance', 'Fine Amount', 'Status'],
-      ...loans.map((l) => [
+  const handleExportFullExcel = async () => {
+    try {
+      setExportingType('excel_full');
+      const res = await downloadComprehensiveFinancialReport({
+        loans: scopedLoans,
+        users: scopedBorrowers,
+        payments: scopedPayments,
+        fines: scopedFines,
+        digitalSeats: scopedSeats,
+        paymentSettings,
+      });
+      if (res.message && !res.success) {
+        Alert.alert('Excel Export Notice', res.message);
+      }
+    } catch (err: any) {
+      Alert.alert('Export Error', err?.message || 'Failed to export Excel file');
+    } finally {
+      setExportingType(null);
+    }
+  };
+
+  const handleExportLoansCsv = async () => {
+    try {
+      setExportingType('csv_loans');
+      const headers = [
+        'Loan ID',
+        'Borrower Name',
+        'Phone Number',
+        'Principal Amount (₹)',
+        'Interest Model',
+        'Duration Months',
+        'Monthly EMI (₹)',
+        'Total Payable (₹)',
+        'Paid Amount (₹)',
+        'Remaining Balance (₹)',
+        'Fine Amount (₹)',
+        'Start Date',
+        'Due Date',
+        'Status',
+      ];
+      const rows = scopedLoans.map((l) => [
         l.id,
-        l.customerName,
+        l.customerName || l.borrowerUsername || 'N/A',
+        l.customerPhone || l.borrowerPhone || 'N/A',
         l.amount,
+        l.interestModel,
+        l.durationMonths || l.loanDuration || 1,
+        l.monthlyPayment,
         l.totalAmount,
         l.paidAmount,
         l.remainingBalance,
         l.fineAmount || 0,
-        l.status,
-      ]),
-    ];
-    const csvString = csvRows.map((e) => e.join(',')).join('\n');
-    if (typeof window !== 'undefined' && window.document) {
-      const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `Thandal_Financial_Report_${Date.now()}.csv`;
-      link.click();
-      URL.revokeObjectURL(url);
-    } else {
-      alert('CSV Exported: Thandal_Financial_Report.csv');
+        l.startDate,
+        l.dueDate || l.endDate,
+        (l.loanStatus || l.status || 'active').toUpperCase(),
+      ]);
+      await downloadCsvFile(`THANDAL_LOANS_${currentAdminUid}_${Date.now()}`, headers, rows);
+    } finally {
+      setExportingType(null);
     }
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: '#f8fafc' }}>
+    <View style={styles.mainWrapper}>
       <AnimatedSidebar
         isOpen={isDrawerOpen}
         onClose={() => setIsDrawerOpen(false)}
@@ -76,99 +147,142 @@ export default function ReportsScreen({ navigation }: any) {
         activeNav="Reports"
       />
 
-      <ScrollView contentContainerStyle={styles.container}>
-        {/* Top Header */}
-        <View style={styles.topHeader}>
-          <TouchableOpacity onPress={() => setIsDrawerOpen(true)}>
+      <ScrollView contentContainerStyle={styles.contentContainer} showsVerticalScrollIndicator={false}>
+        {/* Top Header Bar */}
+        <View style={styles.topHeaderBar}>
+          <TouchableOpacity onPress={() => setIsDrawerOpen(true)} style={styles.hamburgerBtn}>
             <Text style={{ fontSize: 24, color: '#312e81', fontWeight: 'bold' }}>☰</Text>
           </TouchableOpacity>
-          <View>
-            <Text style={styles.headerTitle}>📈 Reports & Portfolio Analytics</Text>
-            <Text style={styles.headerSubtitle}>Complete business metrics, returns, and collection efficiency</Text>
+          <View style={{ flex: 1, marginLeft: 8 }}>
+            <Text style={styles.headerTitle}>📊 Financial Analytics & Reports</Text>
+            <Text style={styles.headerSubtitle}>
+              Lender: {adminName} • {scopedLoans.length} Loans Analyzed
+            </Text>
           </View>
-          <View style={{ width: 24 }} />
         </View>
 
-        {/* 3 Main Financial Metric Cards */}
-        <Card style={[styles.reportCard, { backgroundColor: '#1e1b4b' }]}>
-          <Card.Content>
-            <Text style={{ color: '#c7d2fe', fontSize: 13, textTransform: 'uppercase', fontWeight: 'bold' }}>
-              Total Investment Capital (Disbursed)
-            </Text>
-            <Text style={{ color: '#ffffff', fontSize: 28, fontWeight: 'bold', marginTop: 4 }}>
-              ₹{totalCapital.toLocaleString('en-IN')}
-            </Text>
-          </Card.Content>
-        </Card>
+        {/* 6 Real-Time Scoped Metrics Cards */}
+        <View style={styles.metricsGrid}>
+          <Card style={[styles.metricCard, { borderLeftColor: '#4338ca', borderLeftWidth: 4 }]}>
+            <Card.Content style={styles.metricContent}>
+              <View>
+                <Text style={styles.metricLabel}>Total Capital Disbursed</Text>
+                <Text style={styles.metricValue}>₹{totalCapital.toLocaleString('en-IN')}</Text>
+                <Text style={styles.metricSub}>{scopedLoans.length} Total Loans</Text>
+              </View>
+              <Text style={{ fontSize: 24 }}>💰</Text>
+            </Card.Content>
+          </Card>
 
-        <Card style={[styles.reportCard, { backgroundColor: '#065f46' }]}>
-          <Card.Content>
-            <Text style={{ color: '#a7f3d0', fontSize: 13, textTransform: 'uppercase', fontWeight: 'bold' }}>
-              Total Interest & Returns Expected
-            </Text>
-            <Text style={{ color: '#ffffff', fontSize: 28, fontWeight: 'bold', marginTop: 4 }}>
-              +₹{totalProfitExpected.toLocaleString('en-IN')}
-            </Text>
-          </Card.Content>
-        </Card>
+          <Card style={[styles.metricCard, { borderLeftColor: '#16a34a', borderLeftWidth: 4 }]}>
+            <Card.Content style={styles.metricContent}>
+              <View>
+                <Text style={styles.metricLabel}>Total Collections Received</Text>
+                <Text style={[styles.metricValue, { color: '#16a34a' }]}>
+                  ₹{totalCollected.toLocaleString('en-IN')}
+                </Text>
+                <Text style={styles.metricSub}>{verifiedReceiptsCount} Verified Receipts</Text>
+              </View>
+              <Text style={{ fontSize: 24 }}>📈</Text>
+            </Card.Content>
+          </Card>
 
-        <Card style={[styles.reportCard, { backgroundColor: '#9a3412' }]}>
-          <Card.Content>
-            <Text style={{ color: '#ffedd5', fontSize: 13, textTransform: 'uppercase', fontWeight: 'bold' }}>
-              Outstanding Balance to Collect
-            </Text>
-            <Text style={{ color: '#ffffff', fontSize: 28, fontWeight: 'bold', marginTop: 4 }}>
-              ₹{outstandingAmount.toLocaleString('en-IN')}
-            </Text>
-          </Card.Content>
-        </Card>
+          <Card style={[styles.metricCard, { borderLeftColor: '#0284c7', borderLeftWidth: 4 }]}>
+            <Card.Content style={styles.metricContent}>
+              <View>
+                <Text style={styles.metricLabel}>Expected Gross Interest</Text>
+                <Text style={[styles.metricValue, { color: '#0284c7' }]}>
+                  +₹{totalProfitExpected.toLocaleString('en-IN')}
+                </Text>
+                <Text style={styles.metricSub}>Interest profit margin</Text>
+              </View>
+              <Text style={{ fontSize: 24 }}>💹</Text>
+            </Card.Content>
+          </Card>
 
-        {/* Breakdown Card */}
-        <Card style={styles.summaryCard}>
+          <Card style={[styles.metricCard, { borderLeftColor: '#dc2626', borderLeftWidth: 4 }]}>
+            <Card.Content style={styles.metricContent}>
+              <View>
+                <Text style={styles.metricLabel}>Outstanding Receivables</Text>
+                <Text style={[styles.metricValue, { color: '#dc2626' }]}>
+                  ₹{outstandingAmount.toLocaleString('en-IN')}
+                </Text>
+                <Text style={styles.metricSub}>Active Capital remaining</Text>
+              </View>
+              <Text style={{ fontSize: 24 }}>⏳</Text>
+            </Card.Content>
+          </Card>
+
+          <Card style={[styles.metricCard, { borderLeftColor: '#ea580c', borderLeftWidth: 4 }]}>
+            <Card.Content style={styles.metricContent}>
+              <View>
+                <Text style={styles.metricLabel}>Active Loan Contracts</Text>
+                <Text style={[styles.metricValue, { color: '#ea580c' }]}>{activeLoansCount}</Text>
+                <Text style={styles.metricSub}>{settledLoansCount} Settled</Text>
+              </View>
+              <Text style={{ fontSize: 24 }}>📋</Text>
+            </Card.Content>
+          </Card>
+
+          <Card style={[styles.metricCard, { borderLeftColor: '#7c3aed', borderLeftWidth: 4 }]}>
+            <Card.Content style={styles.metricContent}>
+              <View>
+                <Text style={styles.metricLabel}>Associated Borrowers</Text>
+                <Text style={[styles.metricValue, { color: '#7c3aed' }]}>{scopedBorrowers.length}</Text>
+                <Text style={styles.metricSub}>{scopedSeats.length} Thandal Seats issued</Text>
+              </View>
+              <Text style={{ fontSize: 24 }}>👥</Text>
+            </Card.Content>
+          </Card>
+        </View>
+
+        {/* Download & Export Report Actions */}
+        <Card style={styles.card}>
           <Card.Title
-            title="📊 Collection Efficiency Breakdown"
-            titleStyle={{ fontWeight: 'bold', color: '#0f172a' }}
+            title="📥 Export Official Financial Reports"
+            subtitle="Download PDF and Excel spreadsheets"
+            titleStyle={styles.cardTitle}
+            subtitleStyle={styles.cardSub}
           />
-          <Card.Content>
-            <View style={styles.row}>
-              <Text style={styles.label}>Registered Borrowers:</Text>
-              <Text style={styles.value}>{registeredBorrowers.length}</Text>
-            </View>
-            <View style={styles.row}>
-              <Text style={styles.label}>Active Contracts:</Text>
-              <Text style={[styles.value, { color: '#0284c7' }]}>{activeLoansCount}</Text>
-            </View>
-            <View style={styles.row}>
-              <Text style={styles.label}>Settled / Completed Loans:</Text>
-              <Text style={[styles.value, { color: '#16a34a' }]}>{settledLoansCount}</Text>
-            </View>
-            <View style={styles.row}>
-              <Text style={styles.label}>Total Verified Thandal Seats:</Text>
-              <Text style={styles.value}>{verifiedReceiptsCount}</Text>
-            </View>
-            <View style={styles.row}>
-              <Text style={styles.label}>Total Recovered Funds:</Text>
-              <Text style={[styles.value, { color: '#16a34a' }]}>₹{totalCollected.toLocaleString('en-IN')}</Text>
-            </View>
-
-            <View style={{ flexDirection: 'row', gap: 10, marginTop: 20 }}>
+          <Card.Content style={{ paddingHorizontal: 12 }}>
+            <View style={styles.exportButtonsGrid}>
               <Button
                 mode="contained"
-                buttonColor="#312e81"
+                buttonColor="#16a34a"
+                icon="file-excel"
+                loading={exportingType === 'excel_full'}
+                disabled={!!exportingType}
+                style={styles.exportBtn}
+                contentStyle={{ height: 46 }}
+                onPress={handleExportFullExcel}
+              >
+                Export Full 5-Sheet Excel
+              </Button>
+
+              <Button
+                mode="contained"
+                buttonColor="#dc2626"
                 icon="file-pdf-box"
-                style={{ flex: 1, borderRadius: 10 }}
+                loading={exportingType === 'pdf'}
+                disabled={!!exportingType}
+                style={styles.exportBtn}
+                contentStyle={{ height: 46 }}
                 onPress={handleDownloadPdfReport}
               >
-                Download PDF Report
+                Download PDF Summary
               </Button>
+
               <Button
                 mode="outlined"
-                icon="file-excel"
-                style={{ flex: 1, borderRadius: 10, borderColor: '#312e81' }}
                 textColor="#312e81"
-                onPress={handleExportCsv}
+                icon="file-delimited"
+                loading={exportingType === 'csv_loans'}
+                disabled={!!exportingType}
+                style={[styles.exportBtn, { borderColor: '#312e81' }]}
+                contentStyle={{ height: 46 }}
+                onPress={handleExportLoansCsv}
               >
-                Export Excel CSV
+                Export Loans CSV
               </Button>
             </View>
           </Card.Content>
@@ -179,49 +293,83 @@ export default function ReportsScreen({ navigation }: any) {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    padding: 16,
-    maxWidth: 700,
+  mainWrapper: {
+    flex: 1,
+    backgroundColor: '#f8fafc',
+  },
+  contentContainer: {
+    padding: 12,
+    maxWidth: 480,
     alignSelf: 'center',
     width: '100%',
+    paddingBottom: 32,
   },
-  topHeader: {
+  topHeaderBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 16,
+    marginBottom: 12,
+  },
+  hamburgerBtn: {
+    padding: 6,
   },
   headerTitle: {
-    fontSize: 20,
+    fontSize: 18,
     fontWeight: 'bold',
     color: '#0f172a',
   },
   headerSubtitle: {
-    fontSize: 12,
+    fontSize: 11,
     color: '#64748b',
   },
-  reportCard: {
+  metricsGrid: {
+    gap: 8,
     marginBottom: 12,
-    borderRadius: 14,
   },
-  summaryCard: {
-    borderRadius: 16,
+  metricCard: {
     backgroundColor: '#ffffff',
-    marginTop: 8,
+    borderRadius: 12,
   },
-  row: {
+  metricContent: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: '#f1f5f9',
+    alignItems: 'center',
+    padding: 12,
   },
-  label: {
-    color: '#475569',
-    fontSize: 14,
+  metricLabel: {
+    fontSize: 11,
+    color: '#64748b',
+    fontWeight: '600',
   },
-  value: {
+  metricValue: {
+    fontSize: 18,
     fontWeight: 'bold',
-    fontSize: 15,
+    color: '#0f172a',
+    marginTop: 2,
+  },
+  metricSub: {
+    fontSize: 10,
+    color: '#94a3b8',
+    marginTop: 1,
+  },
+  card: {
+    backgroundColor: '#ffffff',
+    borderRadius: 12,
+    marginBottom: 12,
+  },
+  cardTitle: {
+    fontSize: 14,
+    fontWeight: 'bold',
+    color: '#0f172a',
+  },
+  cardSub: {
+    fontSize: 11,
+    color: '#64748b',
+  },
+  exportButtonsGrid: {
+    gap: 8,
+    marginTop: 4,
+  },
+  exportBtn: {
+    borderRadius: 10,
   },
 });

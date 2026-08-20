@@ -1,14 +1,15 @@
 import React, { useState } from 'react';
-import { View, ScrollView, StyleSheet, TouchableOpacity } from 'react-native';
-import { Text, Card, Button, Surface, Chip, Avatar, useTheme } from 'react-native-paper';
+import { View, ScrollView, StyleSheet, TouchableOpacity, useWindowDimensions } from 'react-native';
+import { Text, Card, Button, Surface, Chip, useTheme } from 'react-native-paper';
 import { useSelector } from 'react-redux';
 import { RootState } from '../redux/store';
 import AnimatedSidebar from '../components/AnimatedSidebar';
 
 export default function CalendarScreen({ navigation }: any) {
   const theme = useTheme();
+  const { width } = useWindowDimensions();
   const { role, currentUser } = useSelector((state: RootState) => state.auth);
-  const { loans, payments, fines } = useSelector((state: RootState) => state.thandal);
+  const { loans, payments } = useSelector((state: RootState) => state.thandal);
 
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [selectedDay, setSelectedDay] = useState(10);
@@ -44,7 +45,7 @@ export default function CalendarScreen({ navigation }: any) {
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: '#f8fafc' }}>
+    <View style={styles.mainWrapper}>
       <AnimatedSidebar
         isOpen={isDrawerOpen}
         onClose={() => setIsDrawerOpen(false)}
@@ -52,137 +53,178 @@ export default function CalendarScreen({ navigation }: any) {
         activeNav="Calendar"
       />
 
-      <ScrollView contentContainerStyle={styles.container}>
-        {/* Top Header */}
-        <View style={styles.topHeader}>
-          <TouchableOpacity onPress={() => setIsDrawerOpen(true)}>
+      <ScrollView contentContainerStyle={styles.contentContainer} showsVerticalScrollIndicator={false}>
+        {/* Mobile Header Bar */}
+        <View style={styles.topHeaderBar}>
+          <TouchableOpacity onPress={() => setIsDrawerOpen(true)} style={styles.hamburgerBtn}>
             <Text style={{ fontSize: 24, color: '#312e81', fontWeight: 'bold' }}>☰</Text>
           </TouchableOpacity>
-          <View>
-            <Text style={styles.headerTitle}>📅 Collection & Payment Calendar</Text>
+          <View style={{ flex: 1, marginLeft: 8 }}>
+            <Text style={styles.headerTitle}>📅 Payment Calendar</Text>
             <Text style={styles.headerSubtitle}>
               {role === 'admin'
-                ? 'Overall portfolio collection calendar'
+                ? 'Portfolio collection calendar'
                 : `Payment schedule for ${currentUser?.username || 'you'}`}
             </Text>
           </View>
-          <View style={{ width: 24 }} />
         </View>
 
-        {/* Month Bar */}
-        <Surface style={styles.monthBar} elevation={1}>
-          <TouchableOpacity onPress={() => alert('Previous Month')}>
-            <Text style={styles.arrowText}>◀ April 2026</Text>
-          </TouchableOpacity>
-          <Text style={styles.monthTitle}>{currentMonth}</Text>
-          <TouchableOpacity onPress={() => alert('Next Month')}>
-            <Text style={styles.arrowText}>June 2026 ▶</Text>
-          </TouchableOpacity>
-        </Surface>
-
-        {/* Calendar Grid Card */}
+        {/* Calendar Card */}
         <Card style={styles.card}>
-          <Card.Content>
-            <View style={styles.calGrid}>
-              {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
-                <Text key={d} style={styles.calHeader}>{d}</Text>
-              ))}
+          <Card.Content style={{ padding: 12 }}>
+            <View style={styles.monthHeader}>
+              <TouchableOpacity onPress={() => setCurrentMonth('April 2026')}>
+                <Text style={{ fontSize: 18, color: '#312e81', fontWeight: 'bold' }}>◀</Text>
+              </TouchableOpacity>
+              <Text style={{ fontSize: 16, fontWeight: 'bold', color: '#0f172a' }}>{currentMonth}</Text>
+              <TouchableOpacity onPress={() => setCurrentMonth('June 2026')}>
+                <Text style={{ fontSize: 18, color: '#312e81', fontWeight: 'bold' }}>▶</Text>
+              </TouchableOpacity>
+            </View>
 
-              {[27, 28, 29, 30, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31].map((day, idx) => {
+            {/* Days of Week Header */}
+            <View style={styles.weekRow}>
+              {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
+                <Text key={d} style={styles.weekDayLabel}>
+                  {d}
+                </Text>
+              ))}
+            </View>
+
+            {/* Days Grid */}
+            <View style={styles.daysGrid}>
+              {Array.from({ length: 31 }, (_, i) => i + 1).map((day) => {
                 const status = getDayStatus(day);
                 const isSelected = selectedDay === day;
 
-                let bgStyle = {};
-                let textStyle = {};
+                let bg = '#f8fafc';
+                let border = '#e2e8f0';
+                let textColor = '#334155';
 
                 if (status === 'paid') {
-                  bgStyle = { backgroundColor: '#16a34a' };
-                  textStyle = { color: '#ffffff', fontWeight: 'bold' };
+                  bg = '#dcfce7';
+                  textColor = '#15803d';
                 } else if (status === 'due') {
-                  bgStyle = { backgroundColor: '#ea580c' };
-                  textStyle = { color: '#ffffff', fontWeight: 'bold' };
+                  bg = '#fef3c7';
+                  textColor = '#b45309';
                 } else if (status === 'unpaid') {
-                  bgStyle = { backgroundColor: '#dc2626' };
-                  textStyle = { color: '#ffffff', fontWeight: 'bold' };
+                  bg = '#fee2e2';
+                  textColor = '#dc2626';
                 }
 
                 if (isSelected) {
-                  bgStyle = { ...bgStyle, borderWidth: 2, borderColor: '#312e81' };
+                  border = '#312e81';
                 }
 
                 return (
                   <TouchableOpacity
-                    key={idx}
-                    style={[styles.calDayBox, bgStyle]}
+                    key={day}
+                    style={[
+                      styles.dayCell,
+                      { backgroundColor: bg, borderColor: isSelected ? '#312e81' : border, borderWidth: isSelected ? 2 : 1 },
+                    ]}
                     onPress={() => setSelectedDay(day)}
                   >
-                    <Text style={[styles.calDayText, textStyle]}>{day}</Text>
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        fontWeight: isSelected ? 'bold' : '600',
+                        color: textColor,
+                      }}
+                    >
+                      {day}
+                    </Text>
+                    {status !== 'normal' && (
+                      <View
+                        style={[
+                          styles.dot,
+                          {
+                            backgroundColor:
+                              status === 'paid' ? '#16a34a' : status === 'due' ? '#d97706' : '#dc2626',
+                          },
+                        ]}
+                      />
+                    )}
                   </TouchableOpacity>
                 );
               })}
             </View>
 
-            {/* Legend Indicators */}
+            {/* Legend */}
             <View style={styles.legendRow}>
-              <Chip compact style={{ backgroundColor: '#dcfce7' }}><Text style={{ fontSize: 11, color: '#15803d' }}>🟢 Paid</Text></Chip>
-              <Chip compact style={{ backgroundColor: '#fef3c7' }}><Text style={{ fontSize: 11, color: '#b45309' }}>🟡 Due Today</Text></Chip>
-              <Chip compact style={{ backgroundColor: '#fee2e2' }}><Text style={{ fontSize: 11, color: '#b91c1c' }}>🔴 Not Paid</Text></Chip>
-              <Chip compact style={{ backgroundColor: '#e0e7ff' }}><Text style={{ fontSize: 11, color: '#4338ca' }}>⚪ Scheduled</Text></Chip>
+              <View style={styles.legendItem}>
+                <View style={[styles.legendDot, { backgroundColor: '#16a34a' }]} />
+                <Text style={styles.legendText}>Paid</Text>
+              </View>
+              <View style={styles.legendItem}>
+                <View style={[styles.legendDot, { backgroundColor: '#d97706' }]} />
+                <Text style={styles.legendText}>Due</Text>
+              </View>
+              <View style={styles.legendItem}>
+                <View style={[styles.legendDot, { backgroundColor: '#dc2626' }]} />
+                <Text style={styles.legendText}>Overdue</Text>
+              </View>
             </View>
           </Card.Content>
         </Card>
 
-        {/* Selected Date Details */}
-        <Card style={[styles.card, { marginTop: 16 }]}>
+        {/* Selected Date Summary */}
+        <Card style={[styles.card, { marginTop: 12 }]}>
           <Card.Title
-            title={`📅 Schedule for ${selectedDay} May 2026`}
-            titleStyle={{ fontWeight: 'bold', color: '#0f172a' }}
+            title={`📌 ${selectedDay} May 2026 Schedule`}
+            titleStyle={{ fontWeight: 'bold', color: '#0f172a', fontSize: 15 }}
           />
-          <Card.Content>
-            {role === 'admin' ? (
-              <View>
-                <View style={styles.scheduleRow}>
-                  <Avatar.Icon size={34} icon="account-check" style={{ backgroundColor: '#dcfce7' }} />
-                  <View style={{ flex: 1, marginLeft: 10 }}>
-                    <Text style={{ fontWeight: 'bold', fontSize: 14 }}>Murugan K</Text>
-                    <Text style={{ fontSize: 12, color: '#16a34a' }}>Paid ₹500 via PhonePe UPI</Text>
-                  </View>
-                  <Chip compact style={{ backgroundColor: '#dcfce7' }}><Text style={{ color: '#15803d', fontSize: 10, fontWeight: 'bold' }}>PAID ✓</Text></Chip>
-                </View>
-
-                <View style={styles.scheduleRow}>
-                  <Avatar.Icon size={34} icon="clock-alert-outline" style={{ backgroundColor: '#fef3c7' }} />
-                  <View style={{ flex: 1, marginLeft: 10 }}>
-                    <Text style={{ fontWeight: 'bold', fontSize: 14 }}>Santhosh M</Text>
-                    <Text style={{ fontSize: 12, color: '#b45309' }}>Due Today: ₹500 EMI</Text>
-                  </View>
-                  <Button mode="contained" compact buttonColor="#312e81" onPress={() => alert('SMS Reminder sent to borrower!')}>
-                    <Text style={{ fontSize: 10 }}>Reminder</Text>
-                  </Button>
-                </View>
-              </View>
-            ) : (
-              <View>
-                {myLoans.length > 0 ? (
-                  <View style={styles.scheduleRow}>
-                    <Avatar.Icon size={34} icon="calendar-check" style={{ backgroundColor: '#e0e7ff' }} />
-                    <View style={{ flex: 1, marginLeft: 10 }}>
-                      <Text style={{ fontWeight: 'bold', fontSize: 14 }}>Monthly EMI Installment</Text>
-                      <Text style={{ fontSize: 12, color: '#4338ca' }}>
-                        Due Amount: ₹{myLoans[0].monthlyPayment.toLocaleString('en-IN')}
-                      </Text>
-                    </View>
-                    <Button mode="contained" compact buttonColor="#4338ca" onPress={() => navigation.navigate('QRPaymentTab')}>
-                      Pay Now
-                    </Button>
-                  </View>
-                ) : (
-                  <Text style={{ color: '#64748b', textAlign: 'center', paddingVertical: 12 }}>
-                    No payment due on this date.
+          <Card.Content style={{ padding: 12 }}>
+            <Surface style={styles.dayEventBox} elevation={1}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <View>
+                  <Text style={{ fontSize: 14, fontWeight: 'bold', color: '#0f172a' }}>
+                    {role === 'admin' ? 'Scheduled EMI Collection' : 'Monthly Interest Installment'}
                   </Text>
-                )}
+                  <Text style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
+                    Status: {getDayStatus(selectedDay).toUpperCase()}
+                  </Text>
+                </View>
+                <Chip
+                  compact
+                  style={{
+                    backgroundColor:
+                      getDayStatus(selectedDay) === 'paid'
+                        ? '#dcfce7'
+                        : getDayStatus(selectedDay) === 'due'
+                        ? '#fef3c7'
+                        : '#fee2e2',
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 9,
+                      fontWeight: 'bold',
+                      color:
+                        getDayStatus(selectedDay) === 'paid'
+                          ? '#15803d'
+                          : getDayStatus(selectedDay) === 'due'
+                          ? '#b45309'
+                          : '#dc2626',
+                    }}
+                  >
+                    {getDayStatus(selectedDay).toUpperCase()}
+                  </Text>
+                </Chip>
               </View>
-            )}
+
+              {role === 'borrower' && getDayStatus(selectedDay) !== 'paid' && (
+                <Button
+                  mode="contained"
+                  buttonColor="#4338ca"
+                  icon="qrcode-scan"
+                  style={{ marginTop: 10, borderRadius: 8, width: '100%' }}
+                  onPress={() => navigation.navigate('QRPaymentTab')}
+                >
+                  Pay Now via UPI QR
+                </Button>
+              )}
+            </Surface>
           </Card.Content>
         </Card>
       </ScrollView>
@@ -191,86 +233,104 @@ export default function CalendarScreen({ navigation }: any) {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    padding: 16,
-    maxWidth: 700,
+  mainWrapper: {
+    flex: 1,
+    backgroundColor: '#f8fafc',
+  },
+  contentContainer: {
+    padding: 12,
+    maxWidth: 480,
     alignSelf: 'center',
     width: '100%',
+    paddingBottom: 24,
   },
-  topHeader: {
+  topHeaderBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 16,
+    marginBottom: 12,
+  },
+  hamburgerBtn: {
+    padding: 6,
   },
   headerTitle: {
-    fontSize: 20,
+    fontSize: 18,
     fontWeight: 'bold',
     color: '#0f172a',
   },
   headerSubtitle: {
-    fontSize: 12,
+    fontSize: 11,
     color: '#64748b',
   },
-  monthBar: {
+  card: {
+    borderRadius: 14,
+    backgroundColor: '#ffffff',
+    width: '100%',
+  },
+  monthHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    padding: 12,
-    borderRadius: 12,
-    backgroundColor: '#ffffff',
-    marginBottom: 16,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#f1f5f9',
   },
-  monthTitle: {
-    fontSize: 16,
+  weekRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingVertical: 8,
+  },
+  weekDayLabel: {
+    width: '13.5%',
+    textAlign: 'center',
+    fontSize: 11,
     fontWeight: 'bold',
-    color: '#312e81',
+    color: '#64748b',
   },
-  arrowText: {
-    fontSize: 13,
-    color: '#4338ca',
-    fontWeight: 'bold',
-  },
-  card: {
-    borderRadius: 16,
-    backgroundColor: '#ffffff',
-  },
-  calGrid: {
+  daysGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    rowGap: 8,
+    justifyContent: 'space-between',
   },
-  calHeader: {
-    width: '14.28%',
-    textAlign: 'center',
-    fontWeight: 'bold',
-    fontSize: 12,
-    color: '#64748b',
-    marginBottom: 6,
-  },
-  calDayBox: {
-    width: '14.28%',
-    height: 38,
+  dayCell: {
+    width: '13.5%',
+    height: 40,
+    borderRadius: 8,
     justifyContent: 'center',
     alignItems: 'center',
-    borderRadius: 19,
+    marginBottom: 6,
   },
-  calDayText: {
-    fontSize: 13,
-    color: '#334155',
+  dot: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    marginTop: 2,
   },
   legendRow: {
     flexDirection: 'row',
-    gap: 8,
-    marginTop: 16,
     justifyContent: 'center',
-    flexWrap: 'wrap',
+    gap: 16,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: '#f1f5f9',
+    marginTop: 6,
   },
-  scheduleRow: {
+  legendItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: '#f1f5f9',
+  },
+  legendDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    marginRight: 4,
+  },
+  legendText: {
+    fontSize: 11,
+    color: '#64748b',
+  },
+  dayEventBox: {
+    padding: 12,
+    borderRadius: 10,
+    backgroundColor: '#f8fafc',
   },
 });

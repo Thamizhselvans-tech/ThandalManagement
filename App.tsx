@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { View, StyleSheet, useWindowDimensions, Platform } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Provider as ReduxProvider, useDispatch } from 'react-redux';
@@ -23,6 +24,8 @@ import {
 const AppContent = () => {
   const { paperTheme, isDarkMode } = useAppTheme();
   const dispatch = useDispatch();
+  const { width, height } = useWindowDimensions();
+  const isDesktopWeb = Platform.OS === 'web' && width > 600;
 
   useEffect(() => {
     // 1. Subscribe to registered users
@@ -85,10 +88,19 @@ const AppContent = () => {
   return (
     <PaperProvider theme={paperTheme}>
       <SafeAreaProvider>
-        <NavigationContainer>
-          <AppNavigator />
-        </NavigationContainer>
-        <StatusBar style={isDarkMode ? 'light' : 'dark'} />
+        <View style={[styles.rootContainer, isDesktopWeb ? styles.desktopBackdrop : {}]}>
+          <View
+            style={[
+              styles.appFrame,
+              isDesktopWeb ? styles.desktopMobileFrame : styles.mobileFullFrame,
+            ]}
+          >
+            <NavigationContainer>
+              <AppNavigator />
+            </NavigationContainer>
+            <StatusBar style={isDarkMode ? 'light' : 'dark'} />
+          </View>
+        </View>
       </SafeAreaProvider>
     </PaperProvider>
   );
@@ -103,3 +115,36 @@ export default function App() {
     </ReduxProvider>
   );
 }
+
+const styles = StyleSheet.create({
+  rootContainer: {
+    flex: 1,
+    width: '100%',
+    height: '100%',
+    backgroundColor: '#f8fafc',
+  },
+  desktopBackdrop: {
+    backgroundColor: '#0f172a',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  appFrame: {
+    backgroundColor: '#f8fafc',
+    overflow: 'hidden',
+  },
+  mobileFullFrame: {
+    flex: 1,
+    width: '100%',
+    height: '100%',
+  },
+  desktopMobileFrame: {
+    width: '100%',
+    maxWidth: 480,
+    height: '96%',
+    maxHeight: 900,
+    borderRadius: 24,
+    boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)',
+    borderWidth: 8,
+    borderColor: '#1e293b',
+  },
+});

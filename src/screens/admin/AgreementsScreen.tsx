@@ -1,18 +1,27 @@
 import React, { useState } from 'react';
 import { View, ScrollView, StyleSheet, TouchableOpacity } from 'react-native';
 import { Text, Card, Button, TextInput, Chip, SegmentedButtons, Surface, useTheme } from 'react-native-paper';
-import { useSelector } from 'react-redux';
+import { useSelector, useDispatch } from 'react-redux';
 import { RootState } from '../../redux/store';
 import { downloadDocument } from '../../utils/pdfGenerator';
+import { saveAgreement } from '../../redux/slices/thandalSlice';
+import { FirebaseService } from '../../services/firebaseService';
 import AnimatedSidebar from '../../components/AnimatedSidebar';
+import ImagePickerUploader from '../../components/ImagePickerUploader';
 
 export default function AgreementsScreen({ navigation }: any) {
   const theme = useTheme();
-  const agreements = useSelector((state: RootState) => state.thandal.agreements);
+  const dispatch = useDispatch();
+  const currentUser = useSelector((state: RootState) => state.auth.currentUser);
+  const { agreements, paymentSettings } = useSelector((state: RootState) => state.thandal);
+
+  const adminName = currentUser?.username || 'Admin';
+  const adminSignature = paymentSettings.adminSignatureUrl || paymentSettings.adminSignature || `${adminName} Official Signature`;
 
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [filterLang, setFilterLang] = useState<'All' | 'English' | 'Tamil'>('All');
+  const [uploadingAgreementId, setUploadingAgreementId] = useState<string | null>(null);
 
   const handleDownloadAgreementPdf = (agreement: any) => {
     downloadDocument({
@@ -21,11 +30,22 @@ export default function AgreementsScreen({ navigation }: any) {
       customerName: agreement.username,
       customerPhone: agreement.phone,
       amount: 50000,
-      date: new Date(agreement.acceptanceDate).toLocaleDateString('en-IN'),
+      date: new Date(agreement.acceptanceDate || Date.now()).toLocaleDateString('en-IN'),
       loanId: agreement.id || 'LN-2026-AGR',
-      adminSignature: 'Thamizhprabha Official Signature',
+      adminSignature,
       language: agreement.language,
     });
+  };
+
+  const handleDocumentUploaded = async (agreement: any, docUrl: string) => {
+    const updated = {
+      ...agreement,
+      pdfUrl: docUrl,
+    };
+    dispatch(saveAgreement(updated));
+    await FirebaseService.saveAgreement(updated);
+    setUploadingAgreementId(null);
+    alert(`✓ Scanned document attached to ${agreement.username}'s agreement.`);
   };
 
   const filteredAgreements = agreements.filter((a) => {
@@ -50,19 +70,18 @@ export default function AgreementsScreen({ navigation }: any) {
         activeNav="Agreements"
       />
 
-      <ScrollView contentContainerStyle={styles.container}>
+      <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
         {/* Top Header */}
         <View style={styles.topHeader}>
           <TouchableOpacity onPress={() => setIsDrawerOpen(true)}>
             <Text style={{ fontSize: 24, color: '#312e81', fontWeight: 'bold' }}>☰</Text>
           </TouchableOpacity>
-          <View>
+          <View style={{ flex: 1, marginLeft: 10 }}>
             <Text style={styles.headerTitle}>📜 Signed Agreements Audit</Text>
             <Text style={styles.headerSubtitle}>
-              Legally Verified Borrower Contracts ({agreements.length} Total)
+              Admin: {adminName} • Verified Borrower Contracts ({agreements.length})
             </Text>
           </View>
-          <View style={{ width: 24 }} />
         </View>
 
         {/* Search Input */}
@@ -75,6 +94,7 @@ export default function AgreementsScreen({ navigation }: any) {
           style={styles.searchInput}
           outlineColor="#cbd5e1"
           activeOutlineColor="#312e81"
+          dense
         />
 
         {/* Filter Buttons */}
@@ -105,14 +125,14 @@ export default function AgreementsScreen({ navigation }: any) {
             <Card key={agreement.id} style={styles.agreementCard}>
               <Card.Content>
                 <View style={styles.cardHeader}>
-                  <View>
+                  <View style={{ flex: 1, marginRight: 8 }}>
                     <Text style={styles.usernameText}>{agreement.username}</Text>
                     <Text style={styles.contactText}>
                       📞 {agreement.phone} • ✉️ {agreement.email}
                     </Text>
                   </View>
                   <Chip icon="check-decagram" style={styles.acceptedChip}>
-                    <Text style={{ color: '#15803d', fontWeight: 'bold', fontSize: 11 }}>ACCEPTED & SIGNED</Text>
+                    <Text style={{ color: '#15803d', fontWeight: 'bold', fontSize: 11 }}>ACCEPTED ✓</Text>
                   </Chip>
                 </View>
 
@@ -152,15 +172,51 @@ export default function AgreementsScreen({ navigation }: any) {
                   </View>
                 </Surface>
 
-                <Button
-                  mode="contained"
-                  buttonColor="#312e81"
-                  icon="file-pdf-box"
-                  style={{ marginTop: 12, borderRadius: 10 }}
-                  onPress={() => handleDownloadAgreementPdf(agreement)}
-                >
-                  Download Signed Agreement PDF
-                </Button>
+                {uploadingAgreementId === agreement.id ? (
+                  <View style={{ marginTop: 12 }}>
+                    <Text style={{ fontSize: 12, fontWeight: 'bold', color: '#334155', marginBottom: 4 }}>
+                      Attach Scanned Paper Contract / Document (Gallery / Camera):
+                    </Text>
+                    <ImagePickerUploader
+                      label="Select Document Scan from Gallery"
+                      storagePath={`agreements/${agreement.id}/scanned_document.jpg`}
+                      currentImageUrl={agreement.pdfUrl}
+                      onUploadSuccess={(url) => handleDocumentUploaded(agreement, url)}
+                      onRemove={() => handleDocumentUploaded(agreement, '')}
+                      buttonColor="#312e81"
+                    />
+                    <Button
+                      mode="text"
+                      textColor="#64748b"
+                      style={{ marginTop: 4 }}
+                      onPress={() => setUploadingAgreementId(null)}
+                    >
+                      Close Upload Box
+                    </Button>
+                  </View>
+                ) : (
+                  <View style={styles.actionsBtnRow}>
+                    <Button
+                      mode="contained"
+                      buttonColor="#312e81"
+                      icon="file-pdf-box"
+                      style={{ flex: 1, marginRight: 6, borderRadius: 10 }}
+                      onPress={() => handleDownloadAgreementPdf(agreement)}
+                    >
+                      Download PDF
+                    </Button>
+
+                    <Button
+                      mode="outlined"
+                      textColor="#312e81"
+                      icon="camera"
+                      style={{ borderRadius: 10, borderColor: '#312e81' }}
+                      onPress={() => setUploadingAgreementId(agreement.id)}
+                    >
+                      Attach Scan
+                    </Button>
+                  </View>
+                )}
               </Card.Content>
             </Card>
           ))
@@ -172,43 +228,44 @@ export default function AgreementsScreen({ navigation }: any) {
 
 const styles = StyleSheet.create({
   container: {
-    padding: 16,
-    maxWidth: 800,
+    padding: 14,
+    maxWidth: 600,
     alignSelf: 'center',
     width: '100%',
+    paddingBottom: 24,
   },
   topHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 16,
+    marginBottom: 12,
   },
   headerTitle: {
-    fontSize: 20,
+    fontSize: 18,
     fontWeight: 'bold',
     color: '#0f172a',
   },
   headerSubtitle: {
-    fontSize: 12,
+    fontSize: 11,
     color: '#64748b',
   },
   searchInput: {
     backgroundColor: '#ffffff',
-    marginBottom: 12,
+    marginBottom: 10,
   },
   filterTitle: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: 'bold',
     color: '#312e81',
-    marginBottom: 6,
+    marginBottom: 4,
   },
   emptyCard: {
     borderRadius: 14,
     backgroundColor: '#ffffff',
   },
   agreementCard: {
-    marginBottom: 16,
-    borderRadius: 16,
+    marginBottom: 12,
+    borderRadius: 14,
     backgroundColor: '#ffffff',
     borderLeftWidth: 4,
     borderLeftColor: '#312e81',
@@ -217,38 +274,43 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
-    marginBottom: 12,
+    marginBottom: 8,
   },
   usernameText: {
-    fontSize: 17,
+    fontSize: 15,
     fontWeight: 'bold',
     color: '#0f172a',
   },
   contactText: {
-    fontSize: 12,
+    fontSize: 11,
     color: '#64748b',
-    marginTop: 2,
+    marginTop: 1,
   },
   acceptedChip: {
     backgroundColor: '#dcfce7',
   },
   detailsBox: {
-    padding: 12,
-    borderRadius: 12,
+    padding: 10,
+    borderRadius: 10,
     backgroundColor: '#f8fafc',
   },
   detailRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginVertical: 3,
+    marginVertical: 2,
   },
   label: {
-    fontSize: 12,
+    fontSize: 11,
     color: '#64748b',
   },
   val: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: 'bold',
     color: '#1e293b',
+  },
+  actionsBtnRow: {
+    flexDirection: 'row',
+    marginTop: 10,
+    alignItems: 'center',
   },
 });

@@ -18,6 +18,11 @@ expo-env.d.ts
 *.key
 *.mobileprovision
 
+# APK & Builds
+*.apk
+*.aab
+THANDAL_APP.apk
+
 # Metro
 .metro-health-check*
 
@@ -39,3 +44,7 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# server & ide
+server/
+.claude/

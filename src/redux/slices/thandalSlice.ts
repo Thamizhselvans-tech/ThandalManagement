@@ -10,16 +10,25 @@ interface ThandalState {
   agreements: Agreement[];
   notifications: NotificationItem[];
   paymentSettings: PaymentSettings;
+  paymentSettingsMap: Record<string, PaymentSettings>;
+  selectedLoanId: string | null;
 }
 
 const initialState: ThandalState = {
   paymentSettings: {
+    adminId: 'admin_master',
+    upiId: '8668109481@axl',
     adminUpiId: '8668109481@axl',
     adminUpiName: 'Thamizhprabha',
-    adminQrCodeUrl: 'https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=upi://pay?pa=8668109481@axl&pn=Thamizhprabha&cu=INR',
+    qrCodeUrl:
+      'https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=upi://pay?pa=8668109481@axl&pn=Thamizhprabha&cu=INR',
+    adminQrCodeUrl:
+      'https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=upi://pay?pa=8668109481@axl&pn=Thamizhprabha&cu=INR',
     adminSignature: 'Thamizhprabha Official Signature',
     adminSignatureUrl: '',
   },
+  paymentSettingsMap: {},
+  selectedLoanId: null,
   users: [],
   loans: [],
   payments: [],
@@ -54,11 +63,26 @@ const thandalSlice = createSlice({
     setNotifications: (state, action: PayloadAction<NotificationItem[]>) => {
       state.notifications = action.payload;
     },
+    setSelectedLoanId: (state, action: PayloadAction<string | null>) => {
+      state.selectedLoanId = action.payload;
+    },
     updatePaymentSettings: (state, action: PayloadAction<Partial<PaymentSettings>>) => {
       state.paymentSettings = {
         ...state.paymentSettings,
         ...action.payload,
       };
+      if (action.payload.adminId) {
+        state.paymentSettingsMap[action.payload.adminId] = {
+          ...(state.paymentSettingsMap[action.payload.adminId] || state.paymentSettings),
+          ...action.payload,
+        };
+      }
+    },
+    setAdminPaymentSettingsForAdmin: (
+      state,
+      action: PayloadAction<{ adminId: string; settings: PaymentSettings }>
+    ) => {
+      state.paymentSettingsMap[action.payload.adminId] = action.payload.settings;
     },
     setAdminSignature: (state, action: PayloadAction<string>) => {
       state.paymentSettings.adminSignature = action.payload;
@@ -71,6 +95,25 @@ const thandalSlice = createSlice({
         state.users.push(action.payload);
       } else {
         state.users[idx] = { ...state.users[idx], ...action.payload };
+      }
+    },
+    deactivateUser: (state, action: PayloadAction<string>) => {
+      const targetId = action.payload;
+      const user = state.users.find((u) => u.id === targetId || u.uid === targetId);
+      if (user) {
+        user.status = 'inactive';
+        user.accountStatus = 'inactive';
+        user.isActive = false;
+        user.deactivatedAt = new Date().toISOString();
+      }
+    },
+    reactivateUser: (state, action: PayloadAction<string>) => {
+      const targetId = action.payload;
+      const user = state.users.find((u) => u.id === targetId || u.uid === targetId);
+      if (user) {
+        user.status = 'active';
+        user.accountStatus = 'active';
+        user.isActive = true;
       }
     },
     addLoan: (state, action: PayloadAction<Loan>) => {
@@ -102,7 +145,9 @@ const thandalSlice = createSlice({
       state.payments.unshift(action.payload);
     },
     verifyPayment: (state, action: PayloadAction<{ paymentId: string; adminSignature?: string }>) => {
-      const payment = state.payments.find((p) => p.id === action.payload.paymentId || p.paymentId === action.payload.paymentId);
+      const payment = state.payments.find(
+        (p) => p.id === action.payload.paymentId || p.paymentId === action.payload.paymentId
+      );
       if (payment) {
         payment.status = 'paid';
         payment.paymentStatus = 'verified';
@@ -111,37 +156,53 @@ const thandalSlice = createSlice({
         // Update Loan Balance
         const loan = state.loans.find((l) => l.id === payment.loanId || l.loanId === payment.loanId);
         if (loan) {
-          loan.paidAmount += payment.amount;
-          loan.remainingBalance = Math.max(0, loan.remainingBalance - payment.amount);
+          loan.paidAmount = (loan.paidAmount || 0) + payment.amount;
+          loan.remainingBalance = Math.max(0, (loan.remainingBalance || loan.totalAmount) - payment.amount);
           if (loan.remainingBalance === 0) {
             loan.status = 'completed';
             loan.loanStatus = 'settled';
           }
         }
 
-        // Generate Digital Thandal Seat
-        const seatNo = `SEAT-${Date.now().toString().slice(-4)}`;
+        // Count existing seats for this admin to format serial number (001, 002...)
+        const adminId = payment.adminId || loan?.adminId || 'admin_master';
+        const adminSeatsCount = state.digitalSeats.filter((s) => s.adminId === adminId).length + 1;
+        const formattedSerial = String(adminSeatsCount).padStart(3, '0');
+        const seatNo = `SEAT-${formattedSerial}`;
+
         state.digitalSeats.unshift({
           id: `SEAT-${Date.now()}`,
           seatId: `SEAT-${Date.now()}`,
+          adminId,
+          borrowerId: payment.borrowerId || payment.userId || '',
+          userId: payment.borrowerId || payment.userId || '',
+          loanId: payment.loanId,
+          paymentId: payment.id,
+          serialNumber: formattedSerial,
           seatNumber: seatNo,
           receiptNumber: `RCP-${Date.now().toString().slice(-6)}`,
-          paymentId: payment.id,
-          loanId: payment.loanId,
-          userId: payment.userId || payment.borrowerId || 'borrower',
-          borrowerId: payment.userId || payment.borrowerId || 'borrower',
+          borrowerName: payment.customerName || payment.borrowerUsername || 'Borrower',
           customerName: payment.customerName || payment.borrowerUsername || 'Borrower',
           borrowerUsername: payment.customerName || payment.borrowerUsername || 'Borrower',
           amount: payment.amount,
           date: payment.paymentDate,
+          paymentMethod: payment.paymentMode || payment.paymentMethod || 'UPI',
           paymentMode: payment.paymentMode || payment.paymentMethod || 'UPI',
-          adminSignature: action.payload.adminSignature || state.paymentSettings.adminSignature || 'Thamizhprabha Admin Signature',
+          transactionId: payment.transactionId || '',
+          adminSignature:
+            action.payload.adminSignature ||
+            state.paymentSettings.adminSignature ||
+            'Admin Official Signature',
+          adminSignatureUrl: state.paymentSettings.adminSignatureUrl || '',
           status: 'verified',
+          verificationStatus: 'verified',
         });
       }
     },
     rejectPayment: (state, action: PayloadAction<{ paymentId: string; reason: string }>) => {
-      const payment = state.payments.find((p) => p.id === action.payload.paymentId || p.paymentId === action.payload.paymentId);
+      const payment = state.payments.find(
+        (p) => p.id === action.payload.paymentId || p.paymentId === action.payload.paymentId
+      );
       if (payment) {
         payment.status = 'late';
         payment.paymentStatus = 'rejected';
@@ -152,7 +213,7 @@ const thandalSlice = createSlice({
       state.fines.unshift(action.payload);
       const loan = state.loans.find((l) => l.id === action.payload.loanId || l.loanId === action.payload.loanId);
       if (loan) {
-        loan.fineAmount = (loan.fineAmount || 0) + action.payload.fineAmount;
+        loan.fineAmount = (loan.fineAmount || 0) + action.payload.amount;
       }
     },
     waiveFine: (state, action: PayloadAction<string>) => {
@@ -161,7 +222,7 @@ const thandalSlice = createSlice({
         fine.status = 'waived';
         const loan = state.loans.find((l) => l.id === fine.loanId || l.loanId === fine.loanId);
         if (loan) {
-          loan.fineAmount = Math.max(0, (loan.fineAmount || 0) - fine.fineAmount);
+          loan.fineAmount = Math.max(0, (loan.fineAmount || 0) - (fine.amount || fine.fineAmount || 0));
         }
       }
     },
@@ -172,7 +233,7 @@ const thandalSlice = createSlice({
         if (fine.status === 'active') {
           const loan = state.loans.find((l) => l.id === fine.loanId || l.loanId === fine.loanId);
           if (loan) {
-            loan.fineAmount = Math.max(0, (loan.fineAmount || 0) - fine.fineAmount);
+            loan.fineAmount = Math.max(0, (loan.fineAmount || 0) - (fine.amount || fine.fineAmount || 0));
           }
         }
         state.fines.splice(idx, 1);
@@ -195,9 +256,13 @@ export const {
   setAgreements,
   setDigitalSeats,
   setNotifications,
+  setSelectedLoanId,
   updatePaymentSettings,
+  setAdminPaymentSettingsForAdmin,
   setAdminSignature,
   syncUser,
+  deactivateUser,
+  reactivateUser,
   addLoan,
   updateLoan,
   deleteLoan,

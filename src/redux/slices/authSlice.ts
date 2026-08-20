@@ -7,21 +7,6 @@ interface AuthState {
   isAuthenticated: boolean;
 }
 
-const initialAdminUser: User = {
-  id: 'admin_master',
-  uid: 'admin_master',
-  username: 'thamizhprabha',
-  email: 'admin@thandal.com',
-  phone: '+91 99999 88888',
-  role: 'admin',
-  status: 'active',
-  accountStatus: 'active',
-  hasAcceptedTerms: true,
-  agreementStatus: 'accepted',
-  termsVersion: 'v1.0',
-  createdAt: '2026-01-01',
-};
-
 const initialState: AuthState = {
   currentUser: null,
   role: 'borrower',
@@ -34,14 +19,11 @@ const authSlice = createSlice({
   reducers: {
     setRole: (state, action: PayloadAction<UserRole>) => {
       state.role = action.payload;
-      if (action.payload === 'admin') {
-        state.currentUser = initialAdminUser;
-      }
-      state.isAuthenticated = true;
     },
     loginSuccess: (state, action: PayloadAction<User>) => {
       state.currentUser = action.payload;
-      state.role = action.payload.role === 'admin' ? 'admin' : 'borrower';
+      const r = action.payload.role;
+      state.role = r === 'admin' ? 'admin' : r === 'history_owner' ? 'history_owner' : 'borrower';
       state.isAuthenticated = true;
     },
     updateCurrentUserProfile: (state, action: PayloadAction<Partial<User>>) => {
@@ -61,6 +43,11 @@ const authSlice = createSlice({
         state.currentUser.acceptedTermsDate = new Date().toISOString();
       }
     },
+    completeHistoryOwnerPasswordChange: (state) => {
+      if (state.currentUser && state.currentUser.role === 'history_owner') {
+        state.currentUser.isInitialPassword = false;
+      }
+    },
     logout: (state) => {
       state.currentUser = null;
       state.role = 'borrower';
@@ -69,5 +56,13 @@ const authSlice = createSlice({
   },
 });
 
-export const { setRole, loginSuccess, updateCurrentUserProfile, acceptTermsSuccess, logout } = authSlice.actions;
+export const {
+  setRole,
+  loginSuccess,
+  updateCurrentUserProfile,
+  acceptTermsSuccess,
+  completeHistoryOwnerPasswordChange,
+  logout,
+} = authSlice.actions;
+
 export default authSlice.reducer;

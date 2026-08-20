@@ -1,4 +1,7 @@
 // Professional PDF & Document Generator for THANDAL APP
+import { Platform } from 'react-native';
+import * as Print from 'expo-print';
+import * as Sharing from 'expo-sharing';
 
 export interface PDFDocumentData {
   title: string;
@@ -13,6 +16,7 @@ export interface PDFDocumentData {
   seatNumber?: string;
   receiptNumber?: string;
   interestAmount?: number;
+  interestScheme?: string;
   fineAmount?: number;
   remainingBalance?: number;
   adminSignature?: string;
@@ -29,31 +33,33 @@ export const generatePDFHtml = (data: PDFDocumentData): string => {
   <html>
   <head>
     <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>${data.title}</title>
     <style>
+      * { box-sizing: border-box; }
       body {
         font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
         margin: 0;
-        padding: 32px;
+        padding: 24px;
         color: #0f172a;
         background-color: #ffffff;
       }
       .header-card {
         border-bottom: 3px solid #312e81;
-        padding-bottom: 16px;
-        margin-bottom: 20px;
+        padding-bottom: 14px;
+        margin-bottom: 18px;
         display: flex;
         justify-content: space-between;
         align-items: center;
       }
       .brand-title {
-        font-size: 24px;
+        font-size: 22px;
         font-weight: 800;
         color: #312e81;
         letter-spacing: 0.5px;
       }
       .brand-sub {
-        font-size: 12px;
+        font-size: 11px;
         color: #64748b;
         font-weight: 600;
         margin-top: 2px;
@@ -63,7 +69,7 @@ export const generatePDFHtml = (data: PDFDocumentData): string => {
         color: #312e81;
         padding: 6px 14px;
         border-radius: 20px;
-        font-size: 12px;
+        font-size: 11px;
         font-weight: bold;
         text-transform: uppercase;
         letter-spacing: 0.5px;
@@ -71,19 +77,19 @@ export const generatePDFHtml = (data: PDFDocumentData): string => {
       .hero-banner {
         background: linear-gradient(135deg, #312e81 0%, #4338ca 100%);
         color: #ffffff;
-        padding: 20px;
+        padding: 18px;
         border-radius: 12px;
         text-align: center;
-        margin-bottom: 20px;
+        margin-bottom: 18px;
       }
       .hero-banner .label {
-        font-size: 12px;
+        font-size: 11px;
         text-transform: uppercase;
         color: #c7d2fe;
         font-weight: 600;
       }
       .hero-banner .amount {
-        font-size: 34px;
+        font-size: 32px;
         font-weight: 800;
         margin-top: 4px;
       }
@@ -94,17 +100,17 @@ export const generatePDFHtml = (data: PDFDocumentData): string => {
         background-color: #f8fafc;
         border: 1px solid #e2e8f0;
         border-radius: 12px;
-        padding: 18px;
-        margin-bottom: 20px;
+        padding: 16px;
+        margin-bottom: 18px;
       }
       .cell .title {
-        font-size: 11px;
+        font-size: 10px;
         text-transform: uppercase;
         color: #64748b;
         font-weight: bold;
       }
       .cell .val {
-        font-size: 14px;
+        font-size: 13px;
         font-weight: bold;
         color: #0f172a;
         margin-top: 2px;
@@ -114,34 +120,34 @@ export const generatePDFHtml = (data: PDFDocumentData): string => {
         border: 2px solid #16a34a;
         color: #16a34a;
         font-weight: 800;
-        font-size: 14px;
-        padding: 4px 12px;
-        border-radius: 8px;
+        font-size: 12px;
+        padding: 4px 10px;
+        border-radius: 6px;
         text-transform: uppercase;
-        letter-spacing: 1px;
+        letter-spacing: 0.5px;
       }
       .sig-section {
         display: flex;
         justify-content: space-between;
         align-items: flex-end;
         border-top: 1px dashed #cbd5e1;
-        padding-top: 20px;
-        margin-top: 30px;
+        padding-top: 18px;
+        margin-top: 24px;
       }
       .sig-box {
         text-align: center;
       }
       .sig-script {
         font-family: 'Brush Script MT', 'Segoe Script', cursive, sans-serif;
-        font-size: 24px;
+        font-size: 22px;
         color: #312e81;
-        margin-bottom: 4px;
+        margin-bottom: 2px;
       }
       .footer-note {
         text-align: center;
-        font-size: 11px;
+        font-size: 10px;
         color: #94a3b8;
-        margin-top: 24px;
+        margin-top: 20px;
       }
       @media print {
         body { padding: 0; }
@@ -181,6 +187,12 @@ export const generatePDFHtml = (data: PDFDocumentData): string => {
         <div class="title">Date</div>
         <div class="val">${currentDate}</div>
       </div>
+      ${data.interestScheme ? `
+      <div class="cell">
+        <div class="title">Interest Scheme</div>
+        <div class="val">${data.interestScheme}</div>
+      </div>
+      ` : ''}
       ${data.paymentMode ? `
       <div class="cell">
         <div class="title">Payment Mode</div>
@@ -213,43 +225,92 @@ export const generatePDFHtml = (data: PDFDocumentData): string => {
 
     <div class="sig-section">
       <div class="sig-box">
-        <img src="https://api.qrserver.com/v1/create-qr-code/?size=120x120&data=THANDAL-${data.docType.toUpperCase()}-${data.loanId || 'SEAT'}" style="width: 80px; height: 80px; border-radius: 8px;" alt="QR" />
-        <div style="font-size: 10px; color: #64748b; margin-top: 4px; font-weight: bold;">Digital Verification QR</div>
+        <img src="https://api.qrserver.com/v1/create-qr-code/?size=120x120&data=THANDAL-${data.docType.toUpperCase()}-${data.loanId || 'SEAT'}" style="width: 70px; height: 70px; border-radius: 6px;" alt="QR" />
+        <div style="font-size: 9px; color: #64748b; margin-top: 4px; font-weight: bold;">Digital Verification QR</div>
       </div>
 
       <div class="sig-box">
         <div class="sig-script">${signature}</div>
-        <div style="font-size: 13px; font-weight: bold; color: #0f172a;">Administrator / Lender</div>
+        <div style="font-size: 12px; font-weight: bold; color: #0f172a;">Administrator / Lender</div>
         <div style="font-size: 10px; color: #64748b;">THANDAL APP Management</div>
       </div>
     </div>
 
     <div class="footer-note">
-      This is a digitally generated ${data.docType.toUpperCase()} document from THANDAL APP. Valid for all legal and accounting records under Digital Microfinance Policy.
+      This is an official digitally generated ${data.docType.toUpperCase()} document from THANDAL APP. Valid for all legal and accounting records under Digital Microfinance Policy.
     </div>
   </body>
   </html>
   `;
 };
 
-export const downloadDocument = (docData: PDFDocumentData) => {
+/**
+ * Generates and downloads or shares a real PDF document across all platforms (Android, iOS, Web).
+ */
+export const downloadDocument = async (docData: PDFDocumentData): Promise<{ success: boolean; uri?: string }> => {
   try {
     const htmlContent = generatePDFHtml(docData);
-    if (typeof window !== 'undefined' && window.document) {
-      const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${docData.docType}_${docData.loanId || docData.seatNumber || 'THANDAL'}_${Date.now()}.html`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+
+    if (Platform.OS === 'web') {
+      // 1. Web Platform: Print or trigger browser PDF download
+      try {
+        await Print.printAsync({ html: htmlContent });
+        return { success: true };
+      } catch (webPrintErr) {
+        console.warn('Web print error, falling back to window print/blob:', webPrintErr);
+        if (typeof window !== 'undefined' && window.document) {
+          const printWindow = window.open('', '_blank');
+          if (printWindow) {
+            printWindow.document.write(htmlContent);
+            printWindow.document.close();
+            printWindow.focus();
+            setTimeout(() => {
+              printWindow.print();
+            }, 250);
+            return { success: true };
+          } else {
+            const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${docData.docType}_${docData.loanId || docData.seatNumber || 'THANDAL'}_${Date.now()}.html`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            return { success: true };
+          }
+        }
+      }
     } else {
-      alert(`Document Generated: ${docData.title}`);
+      // 2. Native Mobile (Android APK / iOS):
+      // Generate actual .pdf file on device storage
+      const { uri } = await Print.printToFileAsync({
+        html: htmlContent,
+        base64: false,
+      });
+
+      // Check if native Sharing dialog is available
+      const isAvailable = await Sharing.isAvailableAsync();
+      if (isAvailable) {
+        // Opens native Android "Save to Downloads", "Drive", "Share / View PDF", "Print" dialog
+        await Sharing.shareAsync(uri, {
+          UTI: '.pdf',
+          mimeType: 'application/pdf',
+          dialogTitle: `Download / Share ${docData.title}`,
+        });
+      } else {
+        // Fallback: print directly
+        await Print.printAsync({ uri });
+      }
+
+      return { success: true, uri };
     }
+
+    return { success: true };
   } catch (err: any) {
-    console.error('Error downloading document:', err);
-    alert(`Document Generated: ${docData.title}`);
+    console.error('Error generating and downloading PDF:', err);
+    alert(`Document Generation Notice: ${docData.title}`);
+    return { success: false };
   }
 };

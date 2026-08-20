@@ -1,15 +1,17 @@
-export type UserRole = 'admin' | 'user' | 'borrower';
+export type UserRole = 'admin' | 'user' | 'borrower' | 'history_owner';
 
 export interface User {
   id: string; // Firebase UID
   uid?: string; // Firebase UID alias
-  username: string; // borrowerUsername
-  email?: string; // borrowerEmail
-  phone?: string; // borrowerPhone
+  username: string; // borrowerUsername / admin username
+  email?: string; // borrowerEmail / admin email
+  phone?: string; // borrowerPhone / admin phone
   role: UserRole;
   profilePhoto?: string;
+  businessName?: string;
   status: 'active' | 'inactive';
   accountStatus?: 'active' | 'inactive';
+  isActive?: boolean;
   hasAcceptedTerms: boolean;
   termsVersion?: string;
   agreementStatus?: 'pending' | 'accepted';
@@ -18,6 +20,8 @@ export interface User {
   language?: 'English' | 'Tamil';
   createdAt?: string;
   updatedAt?: string;
+  deactivatedAt?: string;
+  isInitialPassword?: boolean; // For history owner first-login detection
 }
 
 export type InterestModel =
@@ -27,15 +31,20 @@ export type InterestModel =
   | 'compound'
   | 'custom';
 
+export type CompoundingFrequency = 'monthly' | 'quarterly' | 'half_yearly' | 'annually';
+export type InterestRateType = 'per_annum' | 'per_month';
+export type InterestDeductionType = 'monthly_emi' | 'upfront_deduction';
+
 export interface Loan {
   id: string; // loanId
   loanId?: string;
-  userId: string; // borrowerId (Firebase UID)
-  borrowerId?: string; // Firebase UID alias
-  customerName: string; // borrowerUsername
+  adminId: string; // Firebase Authentication UID of the Admin who owns/created the loan
+  borrowerId: string; // Firebase Authentication UID of the Borrower
+  userId?: string; // borrowerId alias for compatibility
+  customerName?: string; // borrowerUsername
   borrowerUsername?: string;
   borrowerEmail?: string;
-  customerPhone: string; // borrowerPhone
+  customerPhone?: string; // borrowerPhone
   borrowerPhone?: string;
   amount: number; // loanAmount
   loanAmount?: number;
@@ -44,6 +53,12 @@ export interface Loan {
   interestModel: InterestModel; // interestType
   interestType?: InterestModel;
   customInterestRate?: number;
+  interestRate?: number;
+  rateType?: InterestRateType;
+  compoundingFrequency?: CompoundingFrequency;
+  interestDeductionType?: InterestDeductionType;
+  netDisbursedAmount?: number;
+  formulaBreakdown?: string;
   interestAmount?: number;
   monthlyPayment: number; // monthlyAmount
   monthlyAmount?: number;
@@ -66,9 +81,10 @@ export interface Loan {
 export interface Payment {
   id: string; // paymentId
   paymentId?: string;
+  adminId: string; // Firebase Authentication UID of the Admin from the loan
+  borrowerId: string; // Firebase Authentication UID of the Borrower
+  userId?: string; // borrowerId alias for compatibility
   loanId: string;
-  userId?: string; // borrowerId (Firebase UID)
-  borrowerId?: string;
   customerName?: string;
   borrowerUsername?: string;
   amount: number;
@@ -79,45 +95,61 @@ export interface Payment {
   status: 'paid' | 'pending' | 'late';
   paymentStatus?: 'pending' | 'verified' | 'rejected' | 'paid';
   transactionId?: string;
+  screenshotUrl?: string;
+  receiptUrl?: string;
   receiptImage?: string;
   rejectionReason?: string;
   verifiedByAdminId?: string;
   verifiedAt?: string;
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface DigitalSeat {
   id: string; // seatId
   seatId?: string;
-  seatNumber: string;
-  receiptNumber?: string;
-  paymentId: string;
+  adminId: string; // Firebase Authentication UID of the Admin
+  borrowerId: string; // Firebase Authentication UID of the Borrower
+  userId?: string; // borrowerId alias for compatibility
   loanId: string;
-  userId: string; // borrowerId (Firebase UID)
-  borrowerId?: string;
-  customerName: string;
+  paymentId: string;
+  serialNumber: string; // Serial number separated by admin: 001, 002, 003...
+  seatNumber?: string;
+  receiptNumber?: string;
+  date: string;
+  borrowerName: string;
+  customerName?: string;
   borrowerUsername?: string;
   amount: number;
-  date: string;
-  paymentMode: string;
-  adminSignature: string;
-  status: 'verified';
+  paymentMethod: string;
+  paymentMode?: string;
+  transactionId?: string;
+  verificationStatus: 'verified';
+  status?: 'verified';
+  adminSignatureUrl?: string;
+  adminSignature?: string;
+  verifiedBy?: string;
+  verifiedAt?: string;
   createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface Fine {
   id: string; // fineId
   fineId?: string;
+  adminId: string; // Firebase Authentication UID of the Admin
+  borrowerId: string; // Firebase Authentication UID of the Borrower
+  userId?: string; // borrowerId alias for compatibility
   loanId: string;
-  userId: string; // borrowerId (Firebase UID)
-  borrowerId?: string;
-  customerName: string; // borrowerUsername
-  borrowerUsername?: string;
-  daysLate: number;
-  fineAmount: number;
+  amount: number; // fineAmount
+  fineAmount?: number;
   reason: string;
+  customerName?: string; // borrowerUsername
+  borrowerUsername?: string;
+  daysLate?: number;
   status: 'active' | 'waived' | 'paid';
   createdAt: string;
+  updatedAt?: string;
 }
 
 export type VerificationMethod = 'Digital Signature' | 'SMS OTP';
@@ -125,8 +157,9 @@ export type VerificationMethod = 'Digital Signature' | 'SMS OTP';
 export interface Agreement {
   id: string; // agreementId
   agreementId?: string;
-  userId: string; // borrowerId (Firebase UID)
-  borrowerId?: string;
+  adminId?: string;
+  borrowerId: string; // Firebase UID
+  userId?: string; // borrowerId alias
   username: string;
   borrowerUsername?: string;
   email: string;
@@ -148,20 +181,49 @@ export interface Agreement {
 
 export interface NotificationItem {
   id: string;
-  userId?: string;
+  adminId?: string;
   borrowerId?: string;
+  userId?: string;
   title: string;
   message: string;
-  type: 'due_reminder' | 'fine_reminder' | 'announcement' | 'loan_completion' | 'payment_approved' | 'payment_rejected' | 'payment_submitted' | 'loan_assigned';
+  type:
+    | 'due_reminder'
+    | 'fine_reminder'
+    | 'announcement'
+    | 'loan_completion'
+    | 'payment_approved'
+    | 'payment_rejected'
+    | 'payment_submitted'
+    | 'loan_assigned';
   date: string;
   read: boolean;
   createdAt?: string;
 }
 
+export interface LoginHistoryItem {
+  id: string;
+  userId: string;
+  username: string;
+  email?: string;
+  phone?: string;
+  role: UserRole;
+  timestamp: string;
+  date: string;
+  time: string;
+  status: 'success' | 'failed';
+  deviceInfo: string;
+  platform: string;
+  ipAddress?: string;
+  failureReason?: string;
+}
+
 export interface PaymentSettings {
-  adminUpiId: string;
-  adminUpiName: string;
-  adminQrCodeUrl: string;
+  adminId?: string;
+  upiId: string;
+  adminUpiId?: string;
+  adminUpiName?: string;
+  qrCodeUrl: string;
+  adminQrCodeUrl?: string;
   adminSignature?: string;
   adminSignatureUrl?: string;
   updatedAt?: string;

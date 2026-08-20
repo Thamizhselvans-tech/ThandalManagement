@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import { View, StyleSheet, ScrollView, TouchableOpacity, useWindowDimensions } from 'react-native';
 import { Text, Button, Checkbox, Surface, TextInput, SegmentedButtons, Chip, useTheme } from 'react-native-paper';
 import { useDispatch, useSelector } from 'react-redux';
 import { RootState } from '../../redux/store';
@@ -7,20 +7,24 @@ import { acceptTermsSuccess } from '../../redux/slices/authSlice';
 import { saveAgreement } from '../../redux/slices/thandalSlice';
 import { FirebaseService } from '../../services/firebaseService';
 import { Agreement } from '../../types';
+import SignaturePad from '../../components/SignaturePad';
 
 export default function TermsAgreementScreen() {
   const theme = useTheme();
   const dispatch = useDispatch();
+  const { width } = useWindowDimensions();
   const currentUser = useSelector((state: RootState) => state.auth.currentUser);
 
   const [language, setLanguage] = useState<'English' | 'Tamil'>('English');
-  const [hasScrolledToBottom, setHasScrolledToBottom] = useState(false);
   const [agreed1, setAgreed1] = useState(false);
   const [agreed2, setAgreed2] = useState(false);
   const [verificationMethod, setVerificationMethod] = useState<'Digital Signature' | 'SMS OTP'>('Digital Signature');
+  const [sigTypeMode, setSigTypeMode] = useState<'type' | 'draw'>('type');
   const [signatureText, setSignatureText] = useState(currentUser?.username || '');
+  const [drawnSignatureUrl, setDrawnSignatureUrl] = useState('');
   const [otpCode, setOtpCode] = useState('');
   const [otpSent, setOtpSent] = useState(false);
+  const [otpNotice, setOtpNotice] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
@@ -75,9 +79,10 @@ export default function TermsAgreementScreen() {
   const clauses = language === 'English' ? englishClauses : tamilClauses;
 
   const handleSendOtp = () => {
+    const recipient = currentUser?.phone || currentUser?.email || 'user';
+    const res = FirebaseService.generateOtp(recipient, 'agreement');
     setOtpSent(true);
-    setOtpCode('784912');
-    alert(`📱 Demo SMS OTP: 784912 sent to ${currentUser?.phone || '+91 98765 43210'}`);
+    setOtpNotice(res.message);
   };
 
   const handleAcceptAgreement = async () => {
@@ -87,14 +92,22 @@ export default function TermsAgreementScreen() {
       return;
     }
 
+    const finalSignature = sigTypeMode === 'draw' ? drawnSignatureUrl : signatureText.trim();
+
     if (verificationMethod === 'Digital Signature') {
-      if (!signatureText.trim()) {
-        setErrorMessage('Please type your full legal name as your digital signature.');
+      if (!finalSignature) {
+        setErrorMessage('Please type or draw your digital signature.');
         return;
       }
     } else {
-      if (!otpCode.trim() || otpCode.trim() !== '784912') {
-        setErrorMessage('Please enter the valid 6-digit SMS OTP code (Demo: 784912).');
+      if (!otpCode.trim()) {
+        setErrorMessage('Please enter the 6-digit verification code.');
+        return;
+      }
+      const recipient = currentUser?.phone || currentUser?.email || 'user';
+      const verifyRes = FirebaseService.verifyOtp(recipient, otpCode.trim());
+      if (!verifyRes.success) {
+        setErrorMessage(verifyRes.message);
         return;
       }
     }
@@ -106,8 +119,8 @@ export default function TermsAgreementScreen() {
     const newAgreement: Agreement = {
       id: agreementId,
       agreementId,
-      userId: borrowerUid,
       borrowerId: borrowerUid,
+      userId: borrowerUid,
       username: currentUser?.username || 'Borrower',
       borrowerUsername: currentUser?.username || 'Borrower',
       email: currentUser?.email || '',
@@ -115,8 +128,8 @@ export default function TermsAgreementScreen() {
       agreementVersion: 'v1.0',
       language,
       verificationMethod,
-      signatureData: verificationMethod === 'Digital Signature' ? signatureText.trim() : undefined,
-      signature: verificationMethod === 'Digital Signature' ? signatureText.trim() : undefined,
+      signatureData: verificationMethod === 'Digital Signature' ? finalSignature : undefined,
+      signature: verificationMethod === 'Digital Signature' ? finalSignature : undefined,
       otpCode: verificationMethod === 'SMS OTP' ? otpCode.trim() : undefined,
       acceptanceDate: new Date().toISOString(),
       acceptedAt: new Date().toISOString(),
@@ -137,34 +150,37 @@ export default function TermsAgreementScreen() {
           termsVersion: 'v1.0',
           agreementVersion: 'v1.0',
           acceptedTermsDate: new Date().toISOString(),
+          language,
         });
       }
     } catch (e) {
-      console.error('Error saving agreement to Firebase:', e);
+      console.error('Error saving agreement:', e);
     } finally {
       setIsSubmitting(false);
     }
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
       <Surface style={styles.card} elevation={4}>
         {/* Header */}
         <View style={styles.header}>
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <Text style={{ fontSize: 26, marginRight: 8 }}>📜</Text>
+            <Text style={{ fontSize: 28, marginRight: 8 }}>📜</Text>
             <View>
-              <Text style={styles.title}>Official Loan Agreement</Text>
-              <Text style={styles.subtitle}>21 Legal Clauses & Borrower Contract</Text>
+              <Text style={styles.title}>THANDAL APP</Text>
+              <Text style={styles.subtitle}>Microfinance Loan Terms & Agreement (21 Clauses)</Text>
             </View>
           </View>
-          <Chip compact style={{ backgroundColor: '#e0e7ff' }}>
-            <Text style={{ color: '#312e81', fontSize: 11, fontWeight: 'bold' }}>VERSION 1.0</Text>
+
+          <Chip compact style={styles.versionChip}>
+            <Text style={{ fontSize: 10, color: '#312e81', fontWeight: 'bold' }}>v1.0 LEGAL</Text>
           </Chip>
         </View>
 
-        {/* Language Switcher */}
-        <View style={{ marginVertical: 12 }}>
+        {/* Language Selector */}
+        <View style={styles.langRow}>
+          <Text style={styles.langLabel}>Select Agreement Language / மொழி:</Text>
           <SegmentedButtons
             value={language}
             onValueChange={(val) => setLanguage(val as any)}
@@ -172,116 +188,130 @@ export default function TermsAgreementScreen() {
               { value: 'English', label: '🇬🇧 English' },
               { value: 'Tamil', label: '🇮🇳 தமிழ் (Tamil)' },
             ]}
+            style={{ marginTop: 4 }}
           />
         </View>
 
-        {/* Scrollable Terms Container */}
-        <Surface style={styles.termsBox} elevation={1}>
-          <ScrollView
-            style={{ maxHeight: 280 }}
-            nestedScrollEnabled
-            onScroll={({ nativeEvent }) => {
-              const paddingToBottom = 20;
-              const isBottom =
-                nativeEvent.layoutMeasurement.height + nativeEvent.contentOffset.y >=
-                nativeEvent.contentSize.height - paddingToBottom;
-              if (isBottom) setHasScrolledToBottom(true);
-            }}
-            scrollEventThrottle={400}
-          >
+        {/* Scrollable Terms Clauses Box */}
+        <Text style={styles.sectionHeader}>21 Legal Clauses & Regulatory Requirements:</Text>
+        <Surface style={styles.clausesScrollContainer} elevation={1}>
+          <ScrollView nestedScrollEnabled style={{ height: 260 }} showsVerticalScrollIndicator={true}>
             {clauses.map((clause, idx) => (
-              <View key={idx} style={styles.clauseRow}>
+              <View key={idx} style={styles.clauseItem}>
                 <Text style={styles.clauseText}>{clause}</Text>
               </View>
             ))}
           </ScrollView>
         </Surface>
 
-        {/* Checkboxes */}
-        <View style={styles.consentBox}>
-          <TouchableOpacity style={styles.checkboxRow} onPress={() => setAgreed1(!agreed1)}>
+        {/* Consent Checkboxes */}
+        <View style={styles.checkboxSection}>
+          <TouchableOpacity style={styles.checkRow} onPress={() => setAgreed1(!agreed1)}>
             <Checkbox status={agreed1 ? 'checked' : 'unchecked'} color="#4338ca" />
-            <Text style={styles.consentLabel}>
-              I have read and thoroughly understand all 21 clauses of the Loan Agreement ({language}).
+            <Text style={styles.checkText}>
+              I have read and understood all 21 microfinance repayment, interest calculation, and digital signature terms.
             </Text>
           </TouchableOpacity>
 
-          <TouchableOpacity style={styles.checkboxRow} onPress={() => setAgreed2(!agreed2)}>
+          <TouchableOpacity style={styles.checkRow} onPress={() => setAgreed2(!agreed2)}>
             <Checkbox status={agreed2 ? 'checked' : 'unchecked'} color="#4338ca" />
-            <Text style={styles.consentLabel}>
-              I legally consent to the interest rates, EMI schedule, late fines, and digital collection policies.
+            <Text style={styles.checkText}>
+              I accept that Digital Thandal Seats stamped by Admin constitute valid, legally binding accounting records.
             </Text>
           </TouchableOpacity>
         </View>
 
-        {/* Signature / OTP Verification Selector */}
-        <Text style={styles.sectionHeading}>Verification & Legal Binding Method:</Text>
+        {/* Verification Method */}
+        <Text style={styles.sectionHeader}>Signature & Identity Verification:</Text>
         <SegmentedButtons
           value={verificationMethod}
           onValueChange={(val) => setVerificationMethod(val as any)}
           buttons={[
-            { value: 'Digital Signature', label: '✍️ Digital Signature' },
-            { value: 'SMS OTP', label: '📱 Mobile SMS OTP' },
+            { value: 'Digital Signature', label: '✍️ Signature' },
+            { value: 'SMS OTP', label: '📱 Phone OTP' },
           ]}
-          style={{ marginBottom: 12 }}
+          style={{ marginBottom: 10 }}
         />
 
         {verificationMethod === 'Digital Signature' ? (
-          <View style={{ marginBottom: 12 }}>
-            <TextInput
-              label="Type Full Legal Name (Digital Signature) *"
-              value={signatureText}
-              onChangeText={setSignatureText}
-              mode="outlined"
-              placeholder="e.g. Murugan K"
-              left={<TextInput.Icon icon="draw" />}
-              style={{ backgroundColor: '#ffffff' }}
-              outlineColor="#cbd5e1"
-              activeOutlineColor="#4338ca"
+          <View style={styles.sigContainer}>
+            <SegmentedButtons
+              value={sigTypeMode}
+              onValueChange={(val) => setSigTypeMode(val as any)}
+              buttons={[
+                { value: 'type', label: '⌨️ Type Full Name' },
+                { value: 'draw', label: '✍️ Draw on Screen' },
+              ]}
+              style={{ marginBottom: 8 }}
             />
-            <Text style={styles.signatureScript}>
-              ✍️ Digital Sign: {signatureText || 'Enter your name above'}
-            </Text>
+
+            {sigTypeMode === 'type' ? (
+              <TextInput
+                label="Full Legal Name for Digital Signature *"
+                value={signatureText}
+                onChangeText={setSignatureText}
+                mode="outlined"
+                style={{ backgroundColor: '#ffffff', marginBottom: 4 }}
+                outlineColor="#cbd5e1"
+                activeOutlineColor="#4338ca"
+              />
+            ) : (
+              <SignaturePad
+                onSave={(url) => setDrawnSignatureUrl(url)}
+                onClear={() => setDrawnSignatureUrl('')}
+              />
+            )}
           </View>
         ) : (
-          <View style={{ marginBottom: 12 }}>
-            <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+          <View style={styles.otpContainer}>
+            <Text style={{ fontSize: 11, color: '#64748b', marginBottom: 6 }}>
+              Recipient: {currentUser?.phone || currentUser?.email || 'Registered Contact'}
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
               <TextInput
-                label="Enter 6-Digit SMS OTP *"
+                label="6-Digit OTP Code"
                 value={otpCode}
                 onChangeText={setOtpCode}
                 mode="outlined"
-                placeholder="784912"
-                keyboardType="number-pad"
-                left={<TextInput.Icon icon="cellphone-message" />}
+                keyboardType="numeric"
+                maxLength={6}
                 style={{ flex: 1, backgroundColor: '#ffffff' }}
                 outlineColor="#cbd5e1"
                 activeOutlineColor="#4338ca"
               />
-              <Button mode="contained" buttonColor="#312e81" onPress={handleSendOtp}>
-                {otpSent ? 'Resend OTP' : 'Send OTP'}
+              <Button
+                mode="contained"
+                buttonColor="#4338ca"
+                onPress={handleSendOtp}
+                style={{ borderRadius: 8 }}
+                contentStyle={{ height: 48 }}
+              >
+                {otpSent ? 'Resend' : 'Send Code'}
               </Button>
             </View>
+            {otpNotice ? (
+              <Text style={{ fontSize: 11, color: '#16a34a', marginTop: 4 }}>✓ {otpNotice}</Text>
+            ) : null}
           </View>
         )}
 
         {errorMessage ? (
-          <Surface style={styles.errorBox} elevation={1}>
-            <Text style={{ color: '#dc2626', fontSize: 12, fontWeight: 'bold' }}>⚠️ {errorMessage}</Text>
+          <Surface style={styles.errorSurface} elevation={1}>
+            <Text style={styles.errorText}>⚠️ {errorMessage}</Text>
           </Surface>
         ) : null}
 
-        {/* Accept Button */}
+        {/* Final Acceptance Action */}
         <Button
           mode="contained"
-          buttonColor="#4338ca"
-          icon="check-decagram"
+          buttonColor="#16a34a"
           loading={isSubmitting}
-          disabled={!agreed1 || !agreed2 || isSubmitting}
-          style={{ borderRadius: 10, paddingVertical: 6, marginTop: 8 }}
+          disabled={isSubmitting || !agreed1 || !agreed2}
+          style={styles.acceptBtn}
+          contentStyle={{ height: 48 }}
           onPress={handleAcceptAgreement}
         >
-          I Accept & Sign Official Agreement
+          Accept Terms & Enter Borrower Portal
         </Button>
       </Surface>
     </ScrollView>
@@ -290,86 +320,109 @@ export default function TermsAgreementScreen() {
 
 const styles = StyleSheet.create({
   container: {
-    padding: 16,
-    backgroundColor: '#0f0c29',
+    padding: 14,
+    flexGrow: 1,
+    backgroundColor: '#f8fafc',
     justifyContent: 'center',
     alignItems: 'center',
-    flexGrow: 1,
   },
   card: {
     width: '100%',
-    maxWidth: 650,
-    borderRadius: 20,
+    maxWidth: 480,
+    borderRadius: 16,
     backgroundColor: '#ffffff',
-    padding: 20,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
   },
   header: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingBottom: 10,
     borderBottomWidth: 1,
-    borderBottomColor: '#e2e8f0',
-    paddingBottom: 12,
+    borderBottomColor: '#f1f5f9',
   },
   title: {
-    fontSize: 18,
+    fontSize: 16,
     fontWeight: 'bold',
     color: '#0f172a',
   },
   subtitle: {
-    fontSize: 12,
+    fontSize: 11,
     color: '#64748b',
-    marginTop: 2,
   },
-  termsBox: {
+  versionChip: {
+    backgroundColor: '#e0e7ff',
+  },
+  langRow: {
+    marginVertical: 10,
+  },
+  langLabel: {
+    fontSize: 12,
+    fontWeight: 'bold',
+    color: '#334155',
+    marginBottom: 4,
+  },
+  sectionHeader: {
+    fontSize: 12,
+    fontWeight: 'bold',
+    color: '#0f172a',
+    marginTop: 8,
+    marginBottom: 4,
+  },
+  clausesScrollContainer: {
+    padding: 10,
+    borderRadius: 10,
     backgroundColor: '#f8fafc',
-    padding: 14,
-    borderRadius: 14,
     borderWidth: 1,
     borderColor: '#cbd5e1',
-  },
-  clauseRow: {
     marginBottom: 10,
+  },
+  clauseItem: {
+    paddingVertical: 4,
+    borderBottomWidth: 1,
+    borderBottomColor: '#e2e8f0',
   },
   clauseText: {
     fontSize: 12,
-    color: '#334155',
     lineHeight: 18,
+    color: '#334155',
   },
-  consentBox: {
-    marginVertical: 12,
+  checkboxSection: {
+    marginVertical: 6,
   },
-  checkboxRow: {
+  checkRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 6,
+    marginVertical: 2,
   },
-  consentLabel: {
-    fontSize: 12,
-    color: '#1e293b',
+  checkText: {
     flex: 1,
-    marginLeft: 6,
+    fontSize: 11,
+    color: '#334155',
+    lineHeight: 16,
   },
-  sectionHeading: {
-    fontSize: 12,
-    fontWeight: 'bold',
-    color: '#475569',
-    marginBottom: 6,
+  sigContainer: {
+    marginVertical: 4,
   },
-  signatureScript: {
-    fontSize: 14,
-    color: '#4338ca',
-    fontStyle: 'italic',
-    fontWeight: 'bold',
-    marginTop: 4,
-    textAlign: 'center',
+  otpContainer: {
+    marginVertical: 4,
   },
-  errorBox: {
-    backgroundColor: '#fef2f2',
-    borderColor: '#fca5a5',
-    borderWidth: 1,
+  errorSurface: {
     padding: 8,
     borderRadius: 8,
-    marginBottom: 10,
+    backgroundColor: '#fef2f2',
+    marginVertical: 6,
+  },
+  errorText: {
+    color: '#dc2626',
+    fontSize: 11,
+    fontWeight: 'bold',
+    textAlign: 'center',
+  },
+  acceptBtn: {
+    borderRadius: 10,
+    marginTop: 12,
   },
 });

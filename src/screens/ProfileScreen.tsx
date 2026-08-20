@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, ScrollView, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, ScrollView, StyleSheet, TouchableOpacity, useWindowDimensions } from 'react-native';
 import { Text, Card, Avatar, Button, Surface, Chip, TextInput, useTheme } from 'react-native-paper';
 import { useSelector, useDispatch } from 'react-redux';
 import { RootState } from '../redux/store';
@@ -11,6 +11,7 @@ import ImagePickerUploader from '../components/ImagePickerUploader';
 export default function ProfileScreen({ navigation }: any) {
   const theme = useTheme();
   const dispatch = useDispatch();
+  const { width } = useWindowDimensions();
   const { currentUser, role } = useSelector((state: RootState) => state.auth);
   const { loans, agreements } = useSelector((state: RootState) => state.thandal);
 
@@ -53,7 +54,7 @@ export default function ProfileScreen({ navigation }: any) {
   const userUid = currentUser?.id || currentUser?.uid || 'user';
 
   return (
-    <View style={{ flex: 1, backgroundColor: '#f8fafc' }}>
+    <View style={styles.mainWrapper}>
       <AnimatedSidebar
         isOpen={isDrawerOpen}
         onClose={() => setIsDrawerOpen(false)}
@@ -61,33 +62,36 @@ export default function ProfileScreen({ navigation }: any) {
         activeNav="Profile"
       />
 
-      <ScrollView contentContainerStyle={styles.container}>
-        {/* Top Header */}
-        <View style={styles.topHeader}>
-          <TouchableOpacity onPress={() => setIsDrawerOpen(true)}>
+      <ScrollView contentContainerStyle={styles.contentContainer} showsVerticalScrollIndicator={false}>
+        {/* Mobile Header Bar */}
+        <View style={styles.topHeaderBar}>
+          <TouchableOpacity onPress={() => setIsDrawerOpen(true)} style={styles.hamburgerBtn}>
             <Text style={{ fontSize: 24, color: '#312e81', fontWeight: 'bold' }}>☰</Text>
           </TouchableOpacity>
-          <Text style={styles.headerTitle}>
-            {role === 'admin' ? '👑 Admin Profile' : '👤 Borrower Profile'}
-          </Text>
-          <TouchableOpacity onPress={handleLogout}>
-            <Text style={{ fontSize: 20 }}>🚪</Text>
+          <View style={{ flex: 1, marginLeft: 8 }}>
+            <Text style={styles.headerTitle}>
+              {role === 'admin' ? '👑 Admin Profile' : '👤 Borrower Profile'}
+            </Text>
+            <Text style={styles.headerSubtitle}>Personal details and security settings</Text>
+          </View>
+          <TouchableOpacity onPress={handleLogout} style={styles.logoutIconBtn}>
+            <Text style={{ fontSize: 18 }}>🚪</Text>
           </TouchableOpacity>
         </View>
 
         {/* Profile Card */}
-        <Surface style={styles.profileHeaderCard} elevation={4}>
+        <Surface style={styles.profileHeaderCard} elevation={2}>
           <View style={styles.avatarRow}>
             {currentUser?.profilePhoto || photoUrlInput ? (
-              <Avatar.Image size={72} source={{ uri: currentUser?.profilePhoto || photoUrlInput }} />
+              <Avatar.Image size={64} source={{ uri: currentUser?.profilePhoto || photoUrlInput }} />
             ) : (
               <Avatar.Text
-                size={72}
+                size={64}
                 label={currentUser?.username?.substring(0, 2).toUpperCase() || (role === 'admin' ? 'AD' : 'BW')}
                 style={{ backgroundColor: role === 'admin' ? '#312e81' : '#4338ca' }}
               />
             )}
-            <View style={{ marginLeft: 16, flex: 1 }}>
+            <View style={{ marginLeft: 12, flex: 1 }}>
               <Text style={styles.userName}>{currentUser?.username || 'User'}</Text>
               <Text style={styles.userRole}>
                 {role === 'admin' ? 'Chief Administrator / Lender' : 'Registered Borrower'}
@@ -97,11 +101,11 @@ export default function ProfileScreen({ navigation }: any) {
                 style={{
                   backgroundColor: '#dcfce7',
                   alignSelf: 'flex-start',
-                  marginTop: 6,
+                  marginTop: 4,
                 }}
               >
-                <Text style={{ color: '#15803d', fontSize: 10, fontWeight: 'bold' }}>
-                  ✓ Status: ACTIVE & VERIFIED
+                <Text style={{ color: '#15803d', fontSize: 9, fontWeight: 'bold' }}>
+                  ✓ ACTIVE & VERIFIED
                 </Text>
               </Chip>
             </View>
@@ -112,7 +116,7 @@ export default function ProfileScreen({ navigation }: any) {
         <Card style={styles.card}>
           <Card.Title
             title="📋 Account Information"
-            titleStyle={{ fontWeight: 'bold', color: '#0f172a' }}
+            titleStyle={{ fontWeight: 'bold', color: '#0f172a', fontSize: 15 }}
             right={(props) => (
               <Button
                 mode="text"
@@ -123,7 +127,7 @@ export default function ProfileScreen({ navigation }: any) {
               </Button>
             )}
           />
-          <Card.Content>
+          <Card.Content style={{ padding: 12 }}>
             {isEditing ? (
               <View>
                 <TextInput
@@ -133,6 +137,8 @@ export default function ProfileScreen({ navigation }: any) {
                   mode="outlined"
                   keyboardType="phone-pad"
                   style={styles.editInput}
+                  outlineColor="#cbd5e1"
+                  activeOutlineColor="#312e81"
                 />
                 <TextInput
                   label="Email Address"
@@ -141,6 +147,8 @@ export default function ProfileScreen({ navigation }: any) {
                   mode="outlined"
                   keyboardType="email-address"
                   style={styles.editInput}
+                  outlineColor="#cbd5e1"
+                  activeOutlineColor="#312e81"
                 />
 
                 {/* Real Device Photo Picker for Profile */}
@@ -171,7 +179,8 @@ export default function ProfileScreen({ navigation }: any) {
                 <Button
                   mode="contained"
                   buttonColor={role === 'admin' ? '#312e81' : '#4338ca'}
-                  style={{ marginTop: 12 }}
+                  style={{ marginTop: 10, width: '100%', borderRadius: 8 }}
+                  contentStyle={{ height: 42 }}
                   onPress={handleSaveProfile}
                 >
                   Save Profile Changes to Firebase
@@ -198,13 +207,9 @@ export default function ProfileScreen({ navigation }: any) {
                   </Text>
                 </View>
                 <View style={styles.infoRow}>
-                  <Text style={styles.infoLabel}>Registration Date</Text>
-                  <Text style={styles.infoVal}>{currentUser?.createdAt || 'Active'}</Text>
-                </View>
-                <View style={styles.infoRow}>
                   <Text style={styles.infoLabel}>Terms & Conditions</Text>
                   <Text style={[styles.infoVal, { color: '#16a34a', fontWeight: 'bold' }]}>
-                    {currentUser?.hasAcceptedTerms || myAgreement ? 'Accepted (v1.0)' : 'Pending'}
+                    {currentUser?.hasAcceptedTerms || myAgreement ? 'Accepted (v1.0) ✓' : 'Pending'}
                   </Text>
                 </View>
               </View>
@@ -214,12 +219,12 @@ export default function ProfileScreen({ navigation }: any) {
 
         {/* Borrower Specific Loan & Agreement Card */}
         {role !== 'admin' && (
-          <Card style={styles.card}>
+          <Card style={[styles.card, { marginTop: 12 }]}>
             <Card.Title
               title="📄 Active Loan & Agreement"
-              titleStyle={{ fontWeight: 'bold', color: '#0f172a' }}
+              titleStyle={{ fontWeight: 'bold', color: '#0f172a', fontSize: 15 }}
             />
-            <Card.Content>
+            <Card.Content style={{ padding: 12 }}>
               {activeLoan ? (
                 <View>
                   <View style={styles.infoRow}>
@@ -245,14 +250,14 @@ export default function ProfileScreen({ navigation }: any) {
                   <View style={styles.infoRow}>
                     <Text style={styles.infoLabel}>Loan Status</Text>
                     <Chip compact style={{ backgroundColor: '#dcfce7', alignSelf: 'flex-end' }}>
-                      <Text style={{ color: '#15803d', fontSize: 10, fontWeight: 'bold' }}>
+                      <Text style={{ color: '#15803d', fontSize: 9, fontWeight: 'bold' }}>
                         {activeLoan.status.toUpperCase()}
                       </Text>
                     </Chip>
                   </View>
                 </View>
               ) : (
-                <Text style={{ color: '#64748b', fontSize: 13, textAlign: 'center', paddingVertical: 12 }}>
+                <Text style={{ color: '#64748b', fontSize: 12, textAlign: 'center', paddingVertical: 10 }}>
                   No active loan contracts assigned yet.
                 </Text>
               )}
@@ -260,35 +265,23 @@ export default function ProfileScreen({ navigation }: any) {
           </Card>
         )}
 
-        {/* Admin Business Details Card */}
-        {role === 'admin' && (
-          <Card style={styles.card}>
-            <Card.Title
-              title="🏛️ Business & Lender Information"
-              titleStyle={{ fontWeight: 'bold', color: '#0f172a' }}
-            />
-            <Card.Content>
-              <View style={styles.infoRow}>
-                <Text style={styles.infoLabel}>Business Name</Text>
-                <Text style={styles.infoVal}>THANDAL Microfinance & Collections</Text>
-              </View>
-              <View style={styles.infoRow}>
-                <Text style={styles.infoLabel}>Total Active Loans</Text>
-                <Text style={[styles.infoVal, { color: '#312e81' }]}>{loans.length}</Text>
-              </View>
-              <View style={styles.infoRow}>
-                <Text style={styles.infoLabel}>Platform</Text>
-                <Text style={styles.infoVal}>Realtime Firebase Microfinance Network</Text>
-              </View>
-            </Card.Content>
-          </Card>
-        )}
+        <Button
+          mode="contained"
+          buttonColor="#312e81"
+          icon="key-change"
+          style={{ marginTop: 12, borderRadius: 10, width: '100%' }}
+          contentStyle={{ height: 42 }}
+          onPress={() => navigation.navigate(role === 'admin' ? 'AdminSettingsTab' : 'UserSettingsTab')}
+        >
+          🔐 Change Password in Settings
+        </Button>
 
         <Button
           mode="outlined"
           textColor="#ef4444"
           icon="logout"
           style={styles.logoutBtn}
+          contentStyle={{ height: 42 }}
           onPress={handleLogout}
         >
           Logout from Account
@@ -299,74 +292,89 @@ export default function ProfileScreen({ navigation }: any) {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    padding: 16,
-    maxWidth: 700,
+  mainWrapper: {
+    flex: 1,
+    backgroundColor: '#f8fafc',
+  },
+  contentContainer: {
+    padding: 12,
+    maxWidth: 480,
     alignSelf: 'center',
     width: '100%',
+    paddingBottom: 24,
   },
-  topHeader: {
+  topHeaderBar: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 16,
+    marginBottom: 12,
+  },
+  hamburgerBtn: {
+    padding: 6,
   },
   headerTitle: {
-    fontSize: 20,
+    fontSize: 18,
     fontWeight: 'bold',
     color: '#0f172a',
   },
+  headerSubtitle: {
+    fontSize: 11,
+    color: '#64748b',
+  },
+  logoutIconBtn: {
+    padding: 6,
+  },
   profileHeaderCard: {
-    padding: 20,
-    borderRadius: 20,
+    padding: 14,
+    borderRadius: 14,
     backgroundColor: '#ffffff',
-    marginBottom: 16,
+    marginBottom: 12,
+    width: '100%',
   },
   avatarRow: {
     flexDirection: 'row',
     alignItems: 'center',
   },
   userName: {
-    fontSize: 20,
+    fontSize: 18,
     fontWeight: 'bold',
     color: '#0f172a',
   },
   userRole: {
-    fontSize: 13,
+    fontSize: 12,
     color: '#64748b',
     marginTop: 2,
   },
   card: {
-    borderRadius: 16,
+    borderRadius: 14,
     backgroundColor: '#ffffff',
-    marginBottom: 16,
+    width: '100%',
   },
   infoRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: 10,
+    paddingVertical: 8,
     borderBottomWidth: 1,
     borderBottomColor: '#f1f5f9',
   },
   infoLabel: {
-    fontSize: 13,
+    fontSize: 12,
     color: '#64748b',
     fontWeight: '500',
   },
   infoVal: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: 'bold',
     color: '#0f172a',
   },
   editInput: {
-    marginBottom: 10,
+    marginBottom: 8,
     backgroundColor: '#ffffff',
   },
   logoutBtn: {
     borderColor: '#fca5a5',
-    borderRadius: 12,
-    marginTop: 8,
-    marginBottom: 24,
+    borderRadius: 10,
+    marginTop: 12,
+    width: '100%',
   },
 });

@@ -1,59 +1,81 @@
-import React, { useState } from 'react';
-import { View, ScrollView, StyleSheet, Image, TouchableOpacity, Linking } from 'react-native';
+import React, { useState, useEffect } from 'react';
+import { View, ScrollView, StyleSheet, Image, TouchableOpacity, Linking, useWindowDimensions, Alert } from 'react-native';
 import { Text, Card, Button, SegmentedButtons, Surface, useTheme, Snackbar, TextInput, Chip } from 'react-native-paper';
 import { useSelector, useDispatch } from 'react-redux';
 import { RootState } from '../../redux/store';
-import { addPayment } from '../../redux/slices/thandalSlice';
+import { addPayment, setAdminPaymentSettingsForAdmin } from '../../redux/slices/thandalSlice';
 import { FirebaseService } from '../../services/firebaseService';
-import { Payment } from '../../types';
+import { Payment, PaymentSettings } from '../../types';
 import AnimatedSidebar from '../../components/AnimatedSidebar';
 import ImagePickerUploader from '../../components/ImagePickerUploader';
 
 export default function QRPaymentScreen({ navigation }: any) {
   const theme = useTheme();
   const dispatch = useDispatch();
+  const { width } = useWindowDimensions();
   const currentUser = useSelector((state: RootState) => state.auth.currentUser);
-  const { loans, payments, paymentSettings } = useSelector((state: RootState) => state.thandal);
+  const { loans, payments, paymentSettings, paymentSettingsMap, selectedLoanId } = useSelector(
+    (state: RootState) => state.thandal
+  );
 
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
 
+  const currentUserId = currentUser?.id || currentUser?.uid || '';
+  const currentUsername = (currentUser?.username || '').trim().toLowerCase();
+
   const myLoans = loans.filter(
     (l) =>
-      l.userId === currentUser?.id ||
-      l.borrowerId === currentUser?.id ||
-      (currentUser && l.customerName && l.customerName.toLowerCase() === currentUser.username.toLowerCase())
-  );
-  const activeLoan = myLoans.find((l) => l.status === 'active') || myLoans[0] || null;
-
-  const myPayments = payments.filter(
-    (p) =>
-      p.userId === currentUser?.id ||
-      p.borrowerId === currentUser?.id ||
-      (currentUser && p.customerName && p.customerName.toLowerCase() === currentUser.username.toLowerCase()) ||
-      (myLoans.some((l) => l.id === p.loanId))
+      (l.borrowerId && (l.borrowerId === currentUserId || l.userId === currentUserId)) ||
+      (l.userId && (l.userId === currentUserId || l.borrowerId === currentUserId)) ||
+      (!l.userId &&
+        !l.borrowerId &&
+        l.customerName &&
+        currentUsername &&
+        l.customerName.toLowerCase() === currentUsername)
   );
 
-  const pendingPayment =
-    myPayments.find((p) => p.status === 'pending' || p.paymentStatus === 'pending') ||
-    (activeLoan
-      ? {
-          id: `PAY-${Date.now()}`,
-          paymentId: `PAY-${Date.now()}`,
-          loanId: activeLoan.id,
-          userId: currentUser?.id || '',
-          borrowerId: currentUser?.id || '',
-          customerName: currentUser?.username || 'Borrower',
-          borrowerUsername: currentUser?.username || 'Borrower',
-          amount: activeLoan.monthlyPayment,
-          dueDate: activeLoan.endDate || 'This Month',
-          paymentMode: 'UPI' as const,
-          paymentMethod: 'UPI' as const,
-          status: 'pending' as const,
-          paymentStatus: 'pending' as const,
+  // 1. Identify selected or active loan
+  const activeLoan =
+    myLoans.find((l) => l.id === selectedLoanId) ||
+    myLoans.find((l) => l.status === 'active') ||
+    myLoans[0] ||
+    null;
+
+  // 2. Identify the Admin who owns this loan
+  const lenderAdminId = activeLoan?.adminId || 'admin_master';
+
+  // 3. Admin payment settings live state
+  const [adminSettings, setAdminSettings] = useState<PaymentSettings>(
+    paymentSettingsMap[lenderAdminId] || paymentSettings
+  );
+
+  useEffect(() => {
+    if (lenderAdminId) {
+      const unsub = FirebaseService.subscribeToPaymentSettings(lenderAdminId, (settings) => {
+        if (settings) {
+          setAdminSettings(settings);
+          dispatch(setAdminPaymentSettingsForAdmin({ adminId: lenderAdminId, settings }));
         }
-      : null);
+      });
+      return () => {
+        if (typeof unsub === 'function') unsub();
+      };
+    }
+  }, [lenderAdminId]);
+
+  const adminUpiId = adminSettings.upiId || adminSettings.adminUpiId || '8668109481@axl';
+  const adminUpiName = adminSettings.adminUpiName || 'Merchant Admin';
+  const adminQrCodeUrl =
+    adminSettings.qrCodeUrl ||
+    adminSettings.adminQrCodeUrl ||
+    `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=upi://pay?pa=${encodeURIComponent(
+      adminUpiId
+    )}&pn=${encodeURIComponent(adminUpiName)}&cu=INR`;
 
   const [payMode, setPayMode] = useState<'UPI' | 'Cash' | 'Bank Transfer'>('UPI');
+  const [amountStr, setAmountStr] = useState(
+    activeLoan ? String(activeLoan.monthlyPayment || 1000) : '1000'
+  );
 
   // Input States
   const [upiTxnId, setUpiTxnId] = useState('');
@@ -70,28 +92,25 @@ export default function QRPaymentScreen({ navigation }: any) {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleOpenUpiApp = () => {
-    const cleanUpi = paymentSettings.adminUpiId || '8668109481@axl';
-    const amount = pendingPayment ? pendingPayment.amount : 500;
-    const upiUrl = `upi://pay?pa=${encodeURIComponent(cleanUpi)}&pn=${encodeURIComponent(paymentSettings.adminUpiName || 'Thamizhprabha')}&am=${amount}&cu=INR`;
+    const amt = parseFloat(amountStr) || activeLoan?.monthlyPayment || 500;
+    const upiUrl = `upi://pay?pa=${encodeURIComponent(adminUpiId)}&pn=${encodeURIComponent(
+      adminUpiName
+    )}&am=${amt}&cu=INR`;
     Linking.openURL(upiUrl).catch(() => {
-      alert(`Please copy UPI ID (${cleanUpi}) and make payment in your UPI app.`);
+      Alert.alert(
+        'UPI App Launch',
+        `Please open Google Pay, PhonePe, or Paytm and pay ₹${amt} to UPI ID: ${adminUpiId}`
+      );
     });
   };
 
-  // Submit button validation logic
-  const isUpiValid = upiTxnId.trim().length >= 4 && uploadedUpiProofUrl.length > 0;
-  const isCashValid = uploadedCashProofUrl.length > 0;
-  const isBankValid = (bankRefNo.trim().length >= 4 || uploadedBankProofUrl.length > 0) && uploadedBankProofUrl.length > 0;
-
-  const isSubmitDisabled =
-    !pendingPayment ||
-    isSubmitting ||
-    (payMode === 'UPI' && !isUpiValid) ||
-    (payMode === 'Cash' && !isCashValid) ||
-    (payMode === 'Bank Transfer' && !isBankValid);
-
   const handleConfirmPay = async () => {
-    if (!pendingPayment || !currentUser) return;
+    if (!activeLoan || !currentUser) {
+      setErrorMessage('⚠️ No active loan found.');
+      return;
+    }
+
+    const payAmount = parseFloat(amountStr) || activeLoan.monthlyPayment;
 
     if (payMode === 'UPI') {
       if (!upiTxnId.trim()) {
@@ -113,7 +132,7 @@ export default function QRPaymentScreen({ navigation }: any) {
 
     if (payMode === 'Bank Transfer') {
       if (!uploadedBankProofUrl) {
-        setErrorMessage('⚠️ Bank transfer payment requires selecting and uploading Bank Receipt / Transfer Slip!');
+        setErrorMessage('⚠️ Bank transfer requires selecting and uploading Bank Receipt / Transfer Slip!');
         return;
       }
     }
@@ -133,17 +152,19 @@ export default function QRPaymentScreen({ navigation }: any) {
     const newPayment: Payment = {
       id: paymentId,
       paymentId,
-      loanId: pendingPayment.loanId,
-      userId: borrowerUid,
+      adminId: lenderAdminId,
       borrowerId: borrowerUid,
+      userId: borrowerUid,
+      loanId: activeLoan.id,
       customerName: currentUser.username,
       borrowerUsername: currentUser.username,
-      amount: pendingPayment.amount,
-      dueDate: pendingPayment.dueDate,
+      amount: payAmount,
+      dueDate: activeLoan.dueDate || activeLoan.endDate,
+      paymentDate: new Date().toISOString().split('T')[0],
       paymentMode: payMode,
       paymentMethod: payMode,
-      transactionId: payMode === 'UPI' ? upiTxnId.trim() : payMode === 'Bank Transfer' ? bankRefNo.trim() : (cashRemarks.trim() || 'Cash Handover'),
-      receiptImage: activeReceiptProof,
+      transactionId: payMode === 'UPI' ? upiTxnId.trim() : payMode === 'Bank Transfer' ? bankRefNo.trim() : 'CASH',
+      receiptUrl: activeReceiptProof,
       status: 'pending',
       paymentStatus: 'pending',
       createdAt: new Date().toISOString(),
@@ -154,379 +175,408 @@ export default function QRPaymentScreen({ navigation }: any) {
     try {
       await FirebaseService.submitPayment(newPayment);
       setSnackbar(true);
-      setTimeout(() => {
-        navigation.navigate('DigitalSeatTab');
-      }, 1500);
-    } catch (e) {
-      console.error('Error submitting payment:', e);
+      setUpiTxnId('');
+      setUploadedUpiProofUrl('');
+      setUploadedCashProofUrl('');
+      setUploadedBankProofUrl('');
+      Alert.alert(
+        'Payment Submitted',
+        `✅ Payment of ₹${payAmount.toLocaleString('en-IN')} submitted to Admin for verification.\n\nYour Admin will verify this submission and issue your stamped Digital Thandal Seat.`
+      );
+      navigation.navigate('UserDashboardTab');
+    } catch (err: any) {
+      setErrorMessage(err.message || '⚠️ Failed to submit payment. Please try again.');
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const borrowerUid = currentUser?.id || currentUser?.uid || 'borrower';
-  const paymentRefId = pendingPayment?.id || `PAY-${Date.now()}`;
-
   return (
-    <View style={{ flex: 1, backgroundColor: '#f8fafc' }}>
+    <View style={styles.mainWrapper}>
       <AnimatedSidebar
         isOpen={isDrawerOpen}
         onClose={() => setIsDrawerOpen(false)}
         navigation={navigation}
-        activeNav="Payment"
+        activeNav="QRPayment"
       />
 
-      <ScrollView contentContainerStyle={styles.container}>
-        {/* Top Header */}
-        <View style={styles.topHeader}>
-          <TouchableOpacity onPress={() => setIsDrawerOpen(true)}>
-            <Text style={{ fontSize: 24, color: '#312e81', fontWeight: 'bold' }}>☰</Text>
+      <ScrollView contentContainerStyle={styles.contentContainer} showsVerticalScrollIndicator={false}>
+        {/* Mobile Header Bar */}
+        <View style={styles.topHeaderBar}>
+          <TouchableOpacity onPress={() => setIsDrawerOpen(true)} style={styles.hamburgerBtn}>
+            <Text style={{ fontSize: 24, color: '#4338ca', fontWeight: 'bold' }}>☰</Text>
           </TouchableOpacity>
-          <View>
-            <Text style={styles.headerTitle}>📱 UPI QR & EMI Payment</Text>
-            <Text style={styles.headerSubtitle}>Real-time payment gateway connected to Admin</Text>
+          <View style={{ flex: 1, marginLeft: 8 }}>
+            <Text style={styles.headerTitle}>📱 UPI & QR Payment</Text>
+            <Text style={styles.headerSubtitle}>
+              Lender: {adminUpiName} (Admin ID: {lenderAdminId.slice(-6)})
+            </Text>
           </View>
-          <View style={{ width: 24 }} />
         </View>
 
-        {pendingPayment ? (
-          <Card style={styles.card}>
-            <Card.Content style={{ alignItems: 'center' }}>
-              <Text style={{ fontSize: 13, color: '#64748b', fontWeight: '600' }}>Current Due Amount</Text>
-              <Text style={{ fontSize: 34, fontWeight: 'bold', color: '#0f172a', marginVertical: 4 }}>
-                ₹{pendingPayment.amount.toLocaleString('en-IN')}
-              </Text>
-              <Chip compact style={{ backgroundColor: '#e0e7ff', marginBottom: 14 }}>
-                <Text style={{ fontSize: 11, color: '#312e81', fontWeight: 'bold' }}>
-                  Borrower: {currentUser?.username || pendingPayment.customerName}
+        {/* Selected Loan Banner */}
+        {activeLoan ? (
+          <Surface style={styles.loanBanner} elevation={2}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <View>
+                <Text style={{ fontSize: 13, fontWeight: 'bold', color: '#0f172a' }}>
+                  Loan #{activeLoan.id}
+                </Text>
+                <Text style={{ fontSize: 11, color: '#64748b', marginTop: 1 }}>
+                  Monthly EMI: ₹{activeLoan.monthlyPayment.toLocaleString('en-IN')} • Due:{' '}
+                  {activeLoan.dueDate || activeLoan.endDate}
+                </Text>
+              </View>
+              <Chip compact style={{ backgroundColor: '#e0e7ff' }}>
+                <Text style={{ color: '#4338ca', fontSize: 10, fontWeight: 'bold' }}>
+                  ₹{activeLoan.remainingBalance.toLocaleString('en-IN')} Rem.
                 </Text>
               </Chip>
-
-              <Text style={styles.fieldLabelLeft}>Select Payment Method:</Text>
-
-              <SegmentedButtons
-                value={payMode}
-                onValueChange={(val) => {
-                  setPayMode(val as any);
-                  setErrorMessage('');
-                }}
-                buttons={[
-                  { value: 'UPI', label: '📱 PhonePe / UPI' },
-                  { value: 'Cash', label: '💵 Hand Cash' },
-                  { value: 'Bank Transfer', label: '🏦 Bank Transfer' },
-                ]}
-                style={{ marginBottom: 16, width: '100%' }}
-              />
-
-              {errorMessage ? (
-                <Surface style={styles.errorBanner} elevation={1}>
-                  <Text style={styles.errorBannerText}>{errorMessage}</Text>
-                </Surface>
-              ) : null}
-
-              {/* ---------------- 1. PhonePe / UPI Mode ---------------- */}
-              {payMode === 'UPI' && (
-                <Surface style={styles.paymentDetailBox} elevation={2}>
-                  <View style={styles.phonePeHeader}>
-                    <Text style={{ color: '#5f259f', fontWeight: 'bold', fontSize: 18 }}>पे PhonePe / UPI</Text>
-                    <Text style={{ color: '#15803d', fontSize: 11, fontWeight: 'bold' }}>✓ LIVE ADMIN QR</Text>
-                  </View>
-
-                  <Image
-                    source={{ uri: paymentSettings.adminQrCodeUrl }}
-                    style={{ width: 210, height: 210, marginVertical: 12, borderRadius: 12 }}
-                    resizeMode="contain"
-                  />
-
-                  <View style={styles.upiBadge}>
-                    <Text style={{ color: '#1e293b', fontSize: 14, fontWeight: 'bold' }}>
-                      UPI ID: {paymentSettings.adminUpiId}
-                    </Text>
-                    <TouchableOpacity onPress={() => alert(`Copied UPI ID: ${paymentSettings.adminUpiId}`)}>
-                      <Text style={{ fontSize: 16, marginLeft: 8 }}>📋</Text>
-                    </TouchableOpacity>
-                  </View>
-                  <Text style={{ fontSize: 12, color: '#64748b', marginTop: 4, marginBottom: 12 }}>
-                    Merchant: {paymentSettings.adminUpiName}
-                  </Text>
-
-                  <Button
-                    mode="contained"
-                    buttonColor="#5f259f"
-                    icon="open-in-app"
-                    style={{ width: '100%', marginBottom: 12, borderRadius: 10 }}
-                    onPress={handleOpenUpiApp}
-                  >
-                    Open UPI App to Pay (₹{pendingPayment.amount})
-                  </Button>
-
-                  <TextInput
-                    label="Enter UPI Transaction ID / UTR Number *"
-                    value={upiTxnId}
-                    onChangeText={setUpiTxnId}
-                    mode="outlined"
-                    placeholder="e.g. 421988102938 (12 Digits)"
-                    keyboardType="number-pad"
-                    left={<TextInput.Icon icon="pound" />}
-                    style={{ width: '100%', marginBottom: 6, backgroundColor: '#ffffff' }}
-                    outlineColor="#cbd5e1"
-                    activeOutlineColor="#4338ca"
-                  />
-
-                  {/* Real Device Gallery Image Picker for UPI Screenshot */}
-                  <View style={{ width: '100%', marginTop: 6 }}>
-                    <Text style={styles.inputInnerLabel}>Attach UPI Payment Screenshot (Required) *</Text>
-                    <ImagePickerUploader
-                      label="Select UPI Screenshot from Gallery"
-                      storagePath={`paymentProofs/${borrowerUid}/${paymentRefId}/upi-screenshot.jpg`}
-                      currentImageUrl={uploadedUpiProofUrl}
-                      onUploadSuccess={(url) => {
-                        setUploadedUpiProofUrl(url);
-                        setErrorMessage('');
-                      }}
-                      onRemove={() => setUploadedUpiProofUrl('')}
-                      buttonColor="#5f259f"
-                      required
-                    />
-                  </View>
-                </Surface>
-              )}
-
-              {/* ---------------- 2. Hand Cash Mode ---------------- */}
-              {payMode === 'Cash' && (
-                <Surface style={styles.paymentDetailBox} elevation={2}>
-                  <View style={{ alignItems: 'center' }}>
-                    <Text style={{ fontSize: 44, marginBottom: 4 }}>💵</Text>
-                    <Text style={{ fontSize: 18, fontWeight: 'bold', color: '#166534' }}>
-                      Direct Hand Cash Payment
-                    </Text>
-                    <Text style={{ fontSize: 12, color: '#64748b', textAlign: 'center', marginTop: 4 }}>
-                      Handover ₹{pendingPayment.amount} cash directly to Admin ({paymentSettings.adminUpiName})
-                    </Text>
-                  </View>
-
-                  <TextInput
-                    label="Cash Payment Remarks / Collector Name"
-                    value={cashRemarks}
-                    onChangeText={setCashRemarks}
-                    mode="outlined"
-                    placeholder="e.g. Paid cash directly to Thamizhprabha"
-                    style={{ width: '100%', marginVertical: 10, backgroundColor: '#ffffff' }}
-                  />
-
-                  {/* Real Device Gallery Image Picker for Cash Photo Proof */}
-                  <View style={{ width: '100%', marginTop: 4 }}>
-                    <Text style={styles.inputInnerLabel}>Upload Cash Handover Photo / Paper Slip *</Text>
-                    <ImagePickerUploader
-                      label="Select Cash Photo from Gallery"
-                      storagePath={`paymentProofs/${borrowerUid}/${paymentRefId}/cash-receipt.jpg`}
-                      currentImageUrl={uploadedCashProofUrl}
-                      onUploadSuccess={(url) => {
-                        setUploadedCashProofUrl(url);
-                        setErrorMessage('');
-                      }}
-                      onRemove={() => setUploadedCashProofUrl('')}
-                      buttonColor="#16a34a"
-                      required
-                    />
-                  </View>
-                </Surface>
-              )}
-
-              {/* ---------------- 3. Bank Transfer Mode ---------------- */}
-              {payMode === 'Bank Transfer' && (
-                <Surface style={styles.paymentDetailBox} elevation={2}>
-                  <View style={{ alignItems: 'center', marginBottom: 8 }}>
-                    <Text style={{ fontSize: 36 }}>🏦</Text>
-                    <Text style={{ fontSize: 16, fontWeight: 'bold', color: '#1e3a8a' }}>
-                      Admin Bank Transfer Details
-                    </Text>
-                  </View>
-
-                  <View style={styles.bankDetailCard}>
-                    <View style={styles.bankRow}>
-                      <Text style={styles.bankLabel}>Bank Name:</Text>
-                      <Text style={styles.bankVal}>State Bank of India (SBI)</Text>
-                    </View>
-                    <View style={styles.bankRow}>
-                      <Text style={styles.bankLabel}>Account Holder:</Text>
-                      <Text style={styles.bankVal}>{paymentSettings.adminUpiName}</Text>
-                    </View>
-                    <View style={styles.bankRow}>
-                      <Text style={styles.bankLabel}>Account Number:</Text>
-                      <Text style={[styles.bankVal, { color: '#1e40af', fontWeight: 'bold' }]}>39882201948</Text>
-                    </View>
-                    <View style={styles.bankRow}>
-                      <Text style={styles.bankLabel}>IFSC Code:</Text>
-                      <Text style={[styles.bankVal, { color: '#1e40af', fontWeight: 'bold' }]}>SBIN0001420</Text>
-                    </View>
-                  </View>
-
-                  <TextInput
-                    label="Bank Transaction Ref / UTR Number *"
-                    value={bankRefNo}
-                    onChangeText={setBankRefNo}
-                    mode="outlined"
-                    placeholder="e.g. UTR123456789"
-                    style={{ width: '100%', marginVertical: 8, backgroundColor: '#ffffff' }}
-                  />
-
-                  {/* Real Device Gallery Image Picker for Bank Slip */}
-                  <View style={{ width: '100%', marginTop: 4 }}>
-                    <Text style={styles.inputInnerLabel}>Upload Bank Transfer Slip / Receipt *</Text>
-                    <ImagePickerUploader
-                      label="Select Bank Slip from Gallery"
-                      storagePath={`paymentProofs/${borrowerUid}/${paymentRefId}/bank-slip.jpg`}
-                      currentImageUrl={uploadedBankProofUrl}
-                      onUploadSuccess={(url) => {
-                        setUploadedBankProofUrl(url);
-                        setErrorMessage('');
-                      }}
-                      onRemove={() => setUploadedBankProofUrl('')}
-                      buttonColor="#1e40af"
-                      required
-                    />
-                  </View>
-                </Surface>
-              )}
-
-              {/* Submit Payment Button with dynamic enablement */}
-              <Button
-                mode="contained"
-                buttonColor="#4338ca"
-                icon="cash-check"
-                loading={isSubmitting}
-                disabled={isSubmitDisabled}
-                style={{ width: '100%', paddingVertical: 6, marginTop: 14, borderRadius: 10 }}
-                onPress={handleConfirmPay}
-              >
-                {isSubmitting
-                  ? 'Submitting Payment...'
-                  : isSubmitDisabled
-                  ? 'Complete Required Fields & Attach Photo'
-                  : `Submit ${payMode} Payment for Admin Approval`}
-              </Button>
-            </Card.Content>
-          </Card>
+            </View>
+          </Surface>
         ) : (
           <Card style={styles.card}>
-            <Card.Content style={{ alignItems: 'center', paddingVertical: 32 }}>
-              <Text style={{ fontSize: 40, marginBottom: 8 }}>✅</Text>
-              <Text style={{ fontSize: 18, fontWeight: 'bold', color: '#16a34a' }}>
-                No Pending Dues!
-              </Text>
-              <Text style={{ color: '#64748b', textAlign: 'center', marginTop: 4 }}>
-                All your payments are up to date. You can view your verified Digital Thandal Seat receipts in the Seats tab.
+            <Card.Content style={{ alignItems: 'center', padding: 16 }}>
+              <Text style={{ color: '#dc2626', fontWeight: 'bold' }}>
+                ⚠️ No active loan found. Please contact your lender.
               </Text>
             </Card.Content>
           </Card>
         )}
+
+        {/* Payment Mode Selector */}
+        <SegmentedButtons
+          value={payMode}
+          onValueChange={(val) => setPayMode(val as any)}
+          buttons={[
+            { value: 'UPI', label: '📱 UPI QR' },
+            { value: 'Cash', label: '💵 Cash' },
+            { value: 'Bank Transfer', label: '🏦 Bank' },
+          ]}
+          style={{ marginBottom: 12 }}
+        />
+
+        {/* ================= 1. UPI QR PAYMENT MODE ================= */}
+        {payMode === 'UPI' && (
+          <View>
+            <Card style={styles.card}>
+              <Card.Content style={{ alignItems: 'center', padding: 14 }}>
+                <Text style={styles.qrCardTitle}>Scan Admin Merchant QR Code</Text>
+                <Text style={styles.qrCardSub}>
+                  Pay directly to Lender: <Text style={{ fontWeight: 'bold' }}>{adminUpiName}</Text>
+                </Text>
+
+                <Surface style={styles.qrSurface} elevation={3}>
+                  <Image
+                    source={{ uri: adminQrCodeUrl }}
+                    style={styles.qrImage}
+                    resizeMode="contain"
+                  />
+                </Surface>
+
+                {/* VPA Tag */}
+                <Surface style={styles.vpaPill} elevation={1}>
+                  <Text style={styles.vpaLabel}>Admin UPI ID:</Text>
+                  <Text style={styles.vpaValue}>{adminUpiId}</Text>
+                </Surface>
+
+                {/* Direct UPI App Intent Trigger */}
+                <Button
+                  mode="contained"
+                  buttonColor="#16a34a"
+                  icon="open-in-app"
+                  style={styles.openUpiBtn}
+                  contentStyle={{ height: 44 }}
+                  onPress={handleOpenUpiApp}
+                >
+                  Pay with GPay / PhonePe / Paytm
+                </Button>
+              </Card.Content>
+            </Card>
+
+            {/* UPI Verification Submission Card */}
+            <Card style={styles.card}>
+              <Card.Title
+                title="📝 Submit UPI Proof for Admin Approval"
+                titleStyle={styles.cardTitle}
+                subtitle="Admin will verify and issue your Digital Thandal Seat"
+                subtitleStyle={styles.cardSub}
+              />
+              <Card.Content style={{ paddingHorizontal: 12 }}>
+                <Text style={styles.inputLabel}>Payment Amount (₹) *</Text>
+                <TextInput
+                  value={amountStr}
+                  onChangeText={setAmountStr}
+                  keyboardType="numeric"
+                  mode="outlined"
+                  style={styles.inputField}
+                  outlineColor="#cbd5e1"
+                  activeOutlineColor="#4338ca"
+                />
+
+                <Text style={styles.inputLabel}>UPI 12-Digit Reference / UTR / Transaction ID *</Text>
+                <TextInput
+                  value={upiTxnId}
+                  onChangeText={setUpiTxnId}
+                  mode="outlined"
+                  placeholder="e.g. 402918239012"
+                  style={styles.inputField}
+                  outlineColor="#cbd5e1"
+                  activeOutlineColor="#4338ca"
+                />
+
+                <Text style={styles.inputLabel}>Attach Payment Screenshot (Required) *</Text>
+                <ImagePickerUploader
+                  label="Select UPI Screenshot from Gallery"
+                  storagePath={`paymentProofs/${currentUserId}/upi_${Date.now()}.jpg`}
+                  currentImageUrl={uploadedUpiProofUrl}
+                  onUploadSuccess={(url) => setUploadedUpiProofUrl(url)}
+                  onRemove={() => setUploadedUpiProofUrl('')}
+                  buttonColor="#4338ca"
+                />
+              </Card.Content>
+            </Card>
+          </View>
+        )}
+
+        {/* ================= 2. CASH PAYMENT MODE ================= */}
+        {payMode === 'Cash' && (
+          <Card style={styles.card}>
+            <Card.Title
+              title="💵 Cash Handover Submission"
+              titleStyle={styles.cardTitle}
+              subtitle="Upload proof of cash handover to Admin"
+              subtitleStyle={styles.cardSub}
+            />
+            <Card.Content style={{ paddingHorizontal: 12 }}>
+              <Text style={styles.inputLabel}>Cash Amount Paid (₹) *</Text>
+              <TextInput
+                value={amountStr}
+                onChangeText={setAmountStr}
+                keyboardType="numeric"
+                mode="outlined"
+                style={styles.inputField}
+                outlineColor="#cbd5e1"
+                activeOutlineColor="#4338ca"
+              />
+
+              <Text style={styles.inputLabel}>Cash Handover Remarks (Optional)</Text>
+              <TextInput
+                value={cashRemarks}
+                onChangeText={setCashRemarks}
+                mode="outlined"
+                placeholder="e.g. Paid in cash at shop"
+                style={styles.inputField}
+                outlineColor="#cbd5e1"
+                activeOutlineColor="#4338ca"
+              />
+
+              <Text style={styles.inputLabel}>Attach Handover Photo / Paper Slip (Required) *</Text>
+              <ImagePickerUploader
+                label="Select Cash Slip Photo from Gallery"
+                storagePath={`paymentProofs/${currentUserId}/cash_${Date.now()}.jpg`}
+                currentImageUrl={uploadedCashProofUrl}
+                onUploadSuccess={(url) => setUploadedCashProofUrl(url)}
+                onRemove={() => setUploadedCashProofUrl('')}
+                buttonColor="#4338ca"
+              />
+            </Card.Content>
+          </Card>
+        )}
+
+        {/* ================= 3. BANK TRANSFER MODE ================= */}
+        {payMode === 'Bank Transfer' && (
+          <Card style={styles.card}>
+            <Card.Title
+              title="🏦 Bank Transfer / NEFT / IMPS"
+              titleStyle={styles.cardTitle}
+              subtitle="Upload bank transfer counterfoil"
+              subtitleStyle={styles.cardSub}
+            />
+            <Card.Content style={{ paddingHorizontal: 12 }}>
+              <Text style={styles.inputLabel}>Transfer Amount (₹) *</Text>
+              <TextInput
+                value={amountStr}
+                onChangeText={setAmountStr}
+                keyboardType="numeric"
+                mode="outlined"
+                style={styles.inputField}
+                outlineColor="#cbd5e1"
+                activeOutlineColor="#4338ca"
+              />
+
+              <Text style={styles.inputLabel}>IMPS / NEFT Reference Number *</Text>
+              <TextInput
+                value={bankRefNo}
+                onChangeText={setBankRefNo}
+                mode="outlined"
+                placeholder="e.g. N123456789"
+                style={styles.inputField}
+                outlineColor="#cbd5e1"
+                activeOutlineColor="#4338ca"
+              />
+
+              <Text style={styles.inputLabel}>Attach Bank Transfer Slip (Required) *</Text>
+              <ImagePickerUploader
+                label="Select Transfer Slip from Gallery"
+                storagePath={`paymentProofs/${currentUserId}/bank_${Date.now()}.jpg`}
+                currentImageUrl={uploadedBankProofUrl}
+                onUploadSuccess={(url) => setUploadedBankProofUrl(url)}
+                onRemove={() => setUploadedBankProofUrl('')}
+                buttonColor="#4338ca"
+              />
+            </Card.Content>
+          </Card>
+        )}
+
+        {errorMessage ? (
+          <Surface style={styles.errorSurface} elevation={1}>
+            <Text style={styles.errorText}>{errorMessage}</Text>
+          </Surface>
+        ) : null}
+
+        {/* Final Submit Button */}
+        <Button
+          mode="contained"
+          buttonColor="#4338ca"
+          loading={isSubmitting}
+          disabled={isSubmitting || !activeLoan}
+          style={styles.submitBtn}
+          contentStyle={{ height: 48 }}
+          onPress={handleConfirmPay}
+        >
+          Submit Payment to {adminUpiName}
+        </Button>
       </ScrollView>
 
       <Snackbar visible={snackbar} onDismiss={() => setSnackbar(false)} duration={3000}>
-        UPI payment submitted successfully and is waiting for Admin verification.
+        Payment proof submitted to Admin for verification!
       </Snackbar>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    padding: 16,
-    maxWidth: 700,
+  mainWrapper: {
+    flex: 1,
+    backgroundColor: '#f8fafc',
+  },
+  contentContainer: {
+    padding: 12,
+    maxWidth: 480,
     alignSelf: 'center',
     width: '100%',
+    paddingBottom: 32,
   },
-  topHeader: {
+  topHeaderBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 16,
+    marginBottom: 12,
+  },
+  hamburgerBtn: {
+    padding: 6,
   },
   headerTitle: {
-    fontSize: 20,
+    fontSize: 18,
     fontWeight: 'bold',
     color: '#0f172a',
   },
   headerSubtitle: {
-    fontSize: 12,
+    fontSize: 11,
     color: '#64748b',
   },
+  loanBanner: {
+    padding: 12,
+    backgroundColor: '#ffffff',
+    borderRadius: 12,
+    marginBottom: 10,
+    borderLeftWidth: 4,
+    borderLeftColor: '#4338ca',
+  },
   card: {
-    borderRadius: 16,
     backgroundColor: '#ffffff',
+    borderRadius: 12,
+    marginBottom: 10,
   },
-  fieldLabelLeft: {
+  cardTitle: {
     fontSize: 13,
-    color: '#475569',
-    marginBottom: 8,
-    alignSelf: 'flex-start',
     fontWeight: 'bold',
+    color: '#0f172a',
   },
-  inputInnerLabel: {
-    fontSize: 12,
+  cardSub: {
+    fontSize: 10,
+    color: '#64748b',
+  },
+  qrCardTitle: {
+    fontSize: 14,
     fontWeight: 'bold',
-    color: '#334155',
-    marginBottom: 4,
+    color: '#0f172a',
   },
-  errorBanner: {
-    width: '100%',
+  qrCardSub: {
+    fontSize: 11,
+    color: '#64748b',
+    marginTop: 1,
+  },
+  qrSurface: {
     padding: 10,
-    borderRadius: 10,
-    backgroundColor: '#fef2f2',
-    borderWidth: 1,
-    borderColor: '#fca5a5',
-    marginBottom: 12,
-  },
-  errorBannerText: {
-    color: '#dc2626',
-    fontSize: 12,
-    fontWeight: 'bold',
-    textAlign: 'center',
-  },
-  paymentDetailBox: {
-    marginVertical: 10,
-    padding: 16,
-    borderRadius: 16,
     backgroundColor: '#ffffff',
+    borderRadius: 12,
+    marginVertical: 10,
     borderWidth: 1,
-    borderColor: '#cbd5e1',
-    width: '100%',
-    alignItems: 'center',
+    borderColor: '#e2e8f0',
   },
-  phonePeHeader: {
-    alignItems: 'center',
+  qrImage: {
+    width: 190,
+    height: 190,
   },
-  upiBadge: {
+  vpaPill: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 12,
     paddingVertical: 6,
-    borderRadius: 10,
+    borderRadius: 20,
     backgroundColor: '#f1f5f9',
-    marginTop: 4,
+    marginBottom: 10,
   },
-  bankDetailCard: {
-    padding: 12,
-    borderRadius: 12,
-    backgroundColor: '#eff6ff',
-    borderWidth: 1,
-    borderColor: '#bfdbfe',
-    width: '100%',
-    marginVertical: 8,
+  vpaLabel: {
+    fontSize: 11,
+    color: '#64748b',
+    marginRight: 4,
   },
-  bankRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingVertical: 4,
-  },
-  bankLabel: {
+  vpaValue: {
     fontSize: 12,
-    color: '#475569',
-  },
-  bankVal: {
-    fontSize: 13,
     fontWeight: 'bold',
-    color: '#1e293b',
+    color: '#0f172a',
+  },
+  openUpiBtn: {
+    borderRadius: 10,
+    width: '100%',
+  },
+  inputLabel: {
+    fontSize: 11,
+    fontWeight: 'bold',
+    color: '#334155',
+    marginBottom: 2,
+    marginTop: 6,
+  },
+  inputField: {
+    backgroundColor: '#ffffff',
+    marginBottom: 4,
+  },
+  errorSurface: {
+    padding: 8,
+    borderRadius: 8,
+    backgroundColor: '#fef2f2',
+    marginVertical: 6,
+  },
+  errorText: {
+    color: '#dc2626',
+    fontSize: 11,
+    fontWeight: 'bold',
+    textAlign: 'center',
+  },
+  submitBtn: {
+    borderRadius: 10,
+    marginTop: 6,
   },
 });

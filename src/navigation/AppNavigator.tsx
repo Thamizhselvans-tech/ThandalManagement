@@ -8,6 +8,9 @@ import { RootState } from '../redux/store';
 import LoginScreen from '../screens/auth/LoginScreen';
 import TermsAgreementScreen from '../screens/auth/TermsAgreementScreen';
 
+// History Owner Portal
+import HistoryOwnerScreen from '../screens/admin/HistoryOwnerScreen';
+
 // User Portal Screens
 import UserDashboardScreen from '../screens/user/UserDashboardScreen';
 import QRPaymentScreen from '../screens/user/QRPaymentScreen';
@@ -22,6 +25,7 @@ import AdminPaymentScreen from '../screens/admin/AdminPaymentScreen';
 import AdminSignatureScreen from '../screens/admin/AdminSignatureScreen';
 import FineManagementScreen from '../screens/admin/FineManagementScreen';
 import AgreementsScreen from '../screens/admin/AgreementsScreen';
+import LoginHistoryScreen from '../screens/admin/LoginHistoryScreen';
 
 // Shared Screens
 import ReportsScreen from '../screens/ReportsScreen';
@@ -38,7 +42,12 @@ export default function AppNavigator() {
     return <LoginScreen />;
   }
 
-  // If borrower hasn't accepted terms, show 21-clause agreement screen
+  // 1. History Owner Portal (Private / Cross-Admin Audit)
+  if (role === 'history_owner') {
+    return <HistoryOwnerScreen />;
+  }
+
+  // 2. Borrower Portal (Terms Check First)
   const isBorrowerRole = role === 'borrower' || role === 'user';
   const hasAcceptedAgreement = currentUser.hasAcceptedTerms || currentUser.agreementStatus === 'accepted';
 
@@ -46,6 +55,7 @@ export default function AppNavigator() {
     return <TermsAgreementScreen />;
   }
 
+  // 3. Admin Portal Tabs
   if (role === 'admin') {
     return (
       <Tab.Navigator
@@ -149,6 +159,15 @@ export default function AppNavigator() {
           }}
         />
         <Tab.Screen
+          name="LoginHistoryTab"
+          component={LoginHistoryScreen}
+          options={{
+            title: 'Audit Log',
+            headerTitle: 'Login History & Security Log',
+            tabBarIcon: ({ color }) => <Text style={{ color, fontSize: 18 }}>🔒</Text>,
+          }}
+        />
+        <Tab.Screen
           name="SettingsTab"
           component={SettingsScreen}
           options={{
@@ -161,7 +180,7 @@ export default function AppNavigator() {
     );
   }
 
-  // Borrower / User Portal
+  // 4. Borrower Portal Tabs
   return (
     <Tab.Navigator
       screenOptions={{

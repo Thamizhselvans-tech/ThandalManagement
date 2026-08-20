@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { View, StyleSheet, Image, TouchableOpacity, ActivityIndicator } from 'react-native';
-import { Text, Button, Surface, Chip, ProgressBar } from 'react-native-paper';
+import { View, StyleSheet, Image, TouchableOpacity, ActivityIndicator, useWindowDimensions } from 'react-native';
+import { Text, Button, Surface, ProgressBar, Dialog, Portal } from 'react-native-paper';
 import { ImageUploadService, PickedImageResult } from '../services/imageUploadService';
 
 interface ImagePickerUploaderProps {
@@ -24,28 +24,39 @@ export default function ImagePickerUploader({
   autoUpload = true,
   required = false,
 }: ImagePickerUploaderProps) {
+  const { width } = useWindowDimensions();
+  const isSmallMobile = width < 420;
+
   const [pickedImage, setPickedImage] = useState<PickedImageResult | null>(null);
   const [uploadedUrl, setUploadedUrl] = useState<string>(currentImageUrl || '');
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
+  const [sourcePickerVisible, setSourcePickerVisible] = useState(false);
 
-  const handlePickImage = async () => {
+  const handleOpenSourcePicker = () => {
+    setErrorMessage('');
+    setSuccessMessage('');
+    setSourcePickerVisible(true);
+  };
+
+  const handlePickFromSource = async (source: 'gallery' | 'camera') => {
+    setSourcePickerVisible(false);
     setErrorMessage('');
     setSuccessMessage('');
 
     try {
-      const result = await ImageUploadService.pickImage();
+      const result = await ImageUploadService.pickImage(source);
       if (!result) {
-        // User cancelled picker dialog - do nothing, no error, no false success
+        // User cancelled picker dialog without selecting
         return;
       }
 
       setPickedImage(result);
 
       if (autoUpload) {
-        // Trigger upload to Firebase Storage immediately after user selection
+        // Automatically start upload to Firebase Storage
         await performUpload(result);
       }
     } catch (err: any) {
@@ -55,13 +66,13 @@ export default function ImagePickerUploader({
 
   const performUpload = async (imageToUpload: PickedImageResult) => {
     setIsUploading(true);
-    setUploadProgress(0.1);
+    setUploadProgress(0.15);
     setErrorMessage('');
     setSuccessMessage('');
 
     try {
       const finalUrl = await ImageUploadService.uploadImage(
-        imageToUpload.file,
+        imageToUpload,
         storagePath,
         (progress) => {
           setUploadProgress(progress / 100);
@@ -69,10 +80,10 @@ export default function ImagePickerUploader({
       );
 
       setUploadedUrl(finalUrl);
-      setSuccessMessage('✓ Photo uploaded successfully to Firebase Storage.');
+      setSuccessMessage('✓ Photo uploaded successfully.');
       onUploadSuccess(finalUrl);
     } catch (err: any) {
-      setErrorMessage(err.message || 'Firebase Storage upload failed. Please try again.');
+      setErrorMessage(err.message || 'Storage upload failed. Please try again.');
     } finally {
       setIsUploading(false);
     }
@@ -99,9 +110,13 @@ export default function ImagePickerUploader({
     <Surface style={styles.container} elevation={1}>
       {activeDisplayUrl ? (
         <View style={styles.previewContainer}>
-          {/* Actual Image Preview */}
+          {/* Actual Image Preview with aspect ratio preserved */}
           <View style={styles.imageWrapper}>
-            <Image source={{ uri: activeDisplayUrl }} style={styles.previewImage} resizeMode="contain" />
+            <Image
+              source={{ uri: activeDisplayUrl }}
+              style={styles.previewImage}
+              resizeMode="contain"
+            />
             {isUploading && (
               <View style={styles.uploadingOverlay}>
                 <ActivityIndicator size="large" color="#ffffff" />
@@ -110,7 +125,7 @@ export default function ImagePickerUploader({
             )}
           </View>
 
-          {/* File details */}
+          {/* File Information */}
           {pickedImage && (
             <View style={styles.fileDetailsRow}>
               <Text style={styles.fileNameText} numberOfLines={1}>
@@ -131,28 +146,30 @@ export default function ImagePickerUploader({
             />
           )}
 
-          {/* Success / Error Messages */}
+          {/* Success Message Banner */}
           {successMessage ? (
             <Surface style={styles.successBox} elevation={1}>
               <Text style={styles.successText}>{successMessage}</Text>
             </Surface>
           ) : null}
 
+          {/* Error Message Banner */}
           {errorMessage ? (
             <Surface style={styles.errorBox} elevation={1}>
               <Text style={styles.errorText}>⚠️ {errorMessage}</Text>
             </Surface>
           ) : null}
 
-          {/* Action Buttons: [Change Photo], [Remove], [Upload (if not auto)] */}
-          <View style={styles.actionRow}>
+          {/* Responsive Action Buttons */}
+          <View style={[styles.actionRow, isSmallMobile ? { flexDirection: 'column', gap: 6 } : {}]}>
             <Button
               mode="outlined"
               icon="image-edit"
               textColor={buttonColor}
               disabled={isUploading}
-              style={{ flex: 1, marginRight: 6, borderColor: buttonColor }}
-              onPress={handlePickImage}
+              style={[styles.btnFlex, { borderColor: buttonColor }]}
+              contentStyle={{ height: 42 }}
+              onPress={handleOpenSourcePicker}
             >
               Change Photo
             </Button>
@@ -162,7 +179,8 @@ export default function ImagePickerUploader({
               icon="trash-can-outline"
               textColor="#dc2626"
               disabled={isUploading}
-              style={{ borderColor: '#fca5a5' }}
+              style={[styles.btnFlex, { borderColor: '#fca5a5' }]}
+              contentStyle={{ height: 42 }}
               onPress={handleRemoveImage}
             >
               Remove
@@ -175,10 +193,11 @@ export default function ImagePickerUploader({
                 icon="cloud-upload"
                 loading={isUploading}
                 disabled={isUploading}
-                style={{ marginLeft: 6 }}
+                style={styles.btnFlex}
+                contentStyle={{ height: 42 }}
                 onPress={handleManualUpload}
               >
-                Upload
+                Upload Photo
               </Button>
             )}
           </View>
@@ -187,15 +206,16 @@ export default function ImagePickerUploader({
         <View style={styles.emptyContainer}>
           <TouchableOpacity
             style={[styles.pickButton, { borderColor: buttonColor }]}
-            onPress={handlePickImage}
+            onPress={handleOpenSourcePicker}
             disabled={isUploading}
+            activeOpacity={0.7}
           >
-            <Text style={{ fontSize: 26, marginBottom: 4 }}>📷</Text>
+            <Text style={{ fontSize: 28, marginBottom: 4 }}>📷</Text>
             <Text style={[styles.pickButtonText, { color: buttonColor }]}>
               {label} {required ? '*' : ''}
             </Text>
             <Text style={styles.formatNotice}>
-              Click to choose file (JPG, JPEG, PNG, WEBP — Max 5MB)
+              Choose from Gallery or Take Photo (JPG, JPEG, PNG, WEBP — Max 5MB)
             </Text>
           </TouchableOpacity>
 
@@ -206,6 +226,43 @@ export default function ImagePickerUploader({
           ) : null}
         </View>
       )}
+
+      {/* Source Selection Dialog (Gallery vs Camera) */}
+      <Portal>
+        <Dialog visible={sourcePickerVisible} onDismiss={() => setSourcePickerVisible(false)}>
+          <Dialog.Title style={{ fontWeight: 'bold', fontSize: 16, color: '#0f172a' }}>
+            Select Image Source
+          </Dialog.Title>
+          <Dialog.Content>
+            <TouchableOpacity
+              style={styles.dialogOptionRow}
+              onPress={() => handlePickFromSource('gallery')}
+            >
+              <Text style={{ fontSize: 24, marginRight: 12 }}>🖼️</Text>
+              <View>
+                <Text style={styles.dialogOptionTitle}>Choose from Gallery / Files</Text>
+                <Text style={styles.dialogOptionSub}>Select an existing image from your device</Text>
+              </View>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.dialogOptionRow}
+              onPress={() => handlePickFromSource('camera')}
+            >
+              <Text style={{ fontSize: 24, marginRight: 12 }}>📷</Text>
+              <View>
+                <Text style={styles.dialogOptionTitle}>Take Photo with Camera</Text>
+                <Text style={styles.dialogOptionSub}>Capture a new photo with device camera</Text>
+              </View>
+            </TouchableOpacity>
+          </Dialog.Content>
+          <Dialog.Actions>
+            <Button onPress={() => setSourcePickerVisible(false)} textColor="#64748b">
+              Cancel
+            </Button>
+          </Dialog.Actions>
+        </Dialog>
+      </Portal>
     </Surface>
   );
 }
@@ -222,10 +279,12 @@ const styles = StyleSheet.create({
   },
   emptyContainer: {
     alignItems: 'center',
+    width: '100%',
   },
   pickButton: {
     width: '100%',
     paddingVertical: 18,
+    paddingHorizontal: 12,
     borderWidth: 1.5,
     borderStyle: 'dashed',
     borderRadius: 12,
@@ -236,11 +295,13 @@ const styles = StyleSheet.create({
   pickButtonText: {
     fontSize: 14,
     fontWeight: 'bold',
+    textAlign: 'center',
   },
   formatNotice: {
     fontSize: 11,
     color: '#64748b',
-    marginTop: 3,
+    marginTop: 4,
+    textAlign: 'center',
   },
   previewContainer: {
     alignItems: 'center',
@@ -249,9 +310,9 @@ const styles = StyleSheet.create({
   imageWrapper: {
     position: 'relative',
     width: '100%',
-    height: 180,
+    height: 190,
     borderRadius: 12,
-    backgroundColor: '#f1f5f9',
+    backgroundColor: '#0f172a',
     overflow: 'hidden',
     justifyContent: 'center',
     alignItems: 'center',
@@ -266,7 +327,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: 'rgba(0, 0, 0, 0.65)',
+    backgroundColor: 'rgba(0, 0, 0, 0.7)',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -281,7 +342,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     width: '100%',
-    marginTop: 6,
+    marginTop: 8,
     paddingHorizontal: 4,
   },
   fileNameText: {
@@ -299,6 +360,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     marginTop: 10,
     width: '100%',
+    gap: 8,
+  },
+  btnFlex: {
+    flex: 1,
+    borderRadius: 8,
   },
   successBox: {
     padding: 8,
@@ -307,7 +373,7 @@ const styles = StyleSheet.create({
     borderColor: '#bbf7d0',
     borderWidth: 1,
     width: '100%',
-    marginTop: 6,
+    marginTop: 8,
   },
   successText: {
     color: '#16a34a',
@@ -322,12 +388,29 @@ const styles = StyleSheet.create({
     borderColor: '#fca5a5',
     borderWidth: 1,
     width: '100%',
-    marginTop: 6,
+    marginTop: 8,
   },
   errorText: {
     color: '#dc2626',
     fontSize: 12,
     fontWeight: 'bold',
     textAlign: 'center',
+  },
+  dialogOptionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#f1f5f9',
+  },
+  dialogOptionTitle: {
+    fontSize: 14,
+    fontWeight: 'bold',
+    color: '#0f172a',
+  },
+  dialogOptionSub: {
+    fontSize: 11,
+    color: '#64748b',
+    marginTop: 2,
   },
 });

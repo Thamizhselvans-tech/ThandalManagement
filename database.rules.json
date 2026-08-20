@@ -4,37 +4,59 @@
       ".read": true,
       "$uid": {
         ".write": true
-      }
+      },
+      ".indexOn": ["role", "phone", "email", "status", "accountStatus"]
     },
     "loans": {
       ".read": true,
       ".write": true,
-      ".indexOn": ["userId", "borrowerId", "status", "loanStatus"]
+      ".indexOn": ["adminId", "borrowerId", "userId", "status", "loanStatus", "dueDate"]
     },
     "payments": {
       ".read": true,
       ".write": true,
-      ".indexOn": ["userId", "borrowerId", "loanId", "status", "paymentStatus"]
+      ".indexOn": ["adminId", "borrowerId", "userId", "loanId", "status", "paymentStatus"]
     },
-    "fines": {
+    "paymentSettings": {
       ".read": true,
-      ".write": true,
-      ".indexOn": ["userId", "borrowerId", "loanId", "status"]
+      "$adminId": {
+        ".write": true
+      }
     },
-    "agreements": {
+    "adminSignatures": {
       ".read": true,
-      ".write": true,
-      ".indexOn": ["userId", "borrowerId", "status"]
+      "$adminId": {
+        ".write": true
+      }
     },
     "digitalSeats": {
       ".read": true,
       ".write": true,
-      ".indexOn": ["userId", "borrowerId", "loanId", "paymentId"]
+      ".indexOn": ["adminId", "borrowerId", "userId", "loanId", "paymentId", "serialNumber"]
+    },
+    "fines": {
+      ".read": true,
+      ".write": true,
+      ".indexOn": ["adminId", "borrowerId", "userId", "loanId", "status"]
+    },
+    "agreements": {
+      ".read": true,
+      ".write": true,
+      ".indexOn": ["adminId", "borrowerId", "userId", "status"]
     },
     "notifications": {
       ".read": true,
       ".write": true,
-      ".indexOn": ["userId", "borrowerId", "read"]
+      ".indexOn": ["adminId", "borrowerId", "userId", "read"]
+    },
+    "loginHistory": {
+      ".read": true,
+      ".write": true,
+      ".indexOn": ["userId", "role", "status", "timestamp"]
+    },
+    "historyOwner": {
+      ".read": true,
+      ".write": true
     },
     "settings": {
       ".read": true,

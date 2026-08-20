@@ -13,42 +13,52 @@ export default function DigitalSeatScreen({ navigation }: any) {
 
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
 
+  const currentUserId = currentUser?.id || currentUser?.uid || '';
+  const currentUsername = (currentUser?.username || '').trim().toLowerCase();
+
   const myLoans = loans.filter(
     (l) =>
-      l.userId === currentUser?.id ||
-      l.borrowerId === currentUser?.id ||
-      (currentUser?.username && l.customerName && l.customerName.toLowerCase() === currentUser.username.toLowerCase())
+      (l.borrowerId && (l.borrowerId === currentUserId || l.userId === currentUserId)) ||
+      (l.userId && (l.userId === currentUserId || l.borrowerId === currentUserId)) ||
+      (!l.userId &&
+        !l.borrowerId &&
+        l.customerName &&
+        currentUsername &&
+        l.customerName.toLowerCase() === currentUsername)
   );
 
   const mySeats = seats.filter((seat) => {
     if (!currentUser) return false;
-    const matchUid = seat.userId === currentUser.id || seat.borrowerId === currentUser.id;
+    const matchUid = seat.borrowerId === currentUserId || seat.userId === currentUserId;
     const matchName =
-      seat.customerName &&
-      currentUser.username &&
-      seat.customerName.toLowerCase() === currentUser.username.toLowerCase();
+      (seat.borrowerName && currentUsername && seat.borrowerName.toLowerCase() === currentUsername) ||
+      (seat.customerName && currentUsername && seat.customerName.toLowerCase() === currentUsername);
     const matchLoan = myLoans.some((l) => l.id === seat.loanId);
     return matchUid || matchName || matchLoan;
   });
 
   const handleDownloadSeatPdf = (seat: any) => {
     downloadDocument({
-      title: `Digital Thandal Seat Receipt #${seat.seatNumber}`,
+      title: `Digital Thandal Seat Receipt #${seat.serialNumber || seat.seatNumber}`,
       docType: 'receipt',
-      customerName: seat.customerName || currentUser?.username || 'Borrower',
+      customerName: seat.borrowerName || seat.customerName || currentUser?.username || 'Borrower',
       customerPhone: currentUser?.phone,
       amount: seat.amount,
-      date: seat.date,
-      paymentMode: seat.paymentMode,
-      seatNumber: seat.seatNumber,
+      date: seat.date || new Date().toISOString().split('T')[0],
+      paymentMode: seat.paymentMode || seat.paymentMethod || 'UPI',
+      seatNumber: seat.serialNumber || seat.seatNumber,
       receiptNumber: seat.receiptNumber || `RCP-${seat.id?.slice(-6) || '2026'}`,
       loanId: seat.loanId,
-      adminSignature: seat.adminSignature || paymentSettings.adminSignature || 'Thamizhprabha Official Signature',
+      adminSignature:
+        seat.adminSignature ||
+        seat.adminSignatureUrl ||
+        paymentSettings.adminSignatureUrl ||
+        'Official Admin Signature',
     });
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: '#f8fafc' }}>
+    <View style={styles.mainWrapper}>
       <AnimatedSidebar
         isOpen={isDrawerOpen}
         onClose={() => setIsDrawerOpen(false)}
@@ -56,35 +66,34 @@ export default function DigitalSeatScreen({ navigation }: any) {
         activeNav="DigitalSeat"
       />
 
-      <ScrollView contentContainerStyle={styles.container}>
-        {/* Top Header */}
-        <View style={styles.topHeader}>
-          <TouchableOpacity onPress={() => setIsDrawerOpen(true)}>
+      <ScrollView contentContainerStyle={styles.contentContainer} showsVerticalScrollIndicator={false}>
+        {/* Mobile Top Header */}
+        <View style={styles.topHeaderBar}>
+          <TouchableOpacity onPress={() => setIsDrawerOpen(true)} style={styles.hamburgerBtn}>
             <Text style={{ fontSize: 24, color: '#312e81', fontWeight: 'bold' }}>☰</Text>
           </TouchableOpacity>
-          <View>
+          <View style={{ flex: 1, marginLeft: 8 }}>
             <Text style={styles.headerTitle}>🎫 Digital Thandal Seats</Text>
             <Text style={styles.headerSubtitle}>
-              Official verified receipts stamped by Admin ({mySeats.length} Total)
+              Official receipts stamped by Admin ({mySeats.length} Total)
             </Text>
           </View>
-          <View style={{ width: 24 }} />
         </View>
 
         {mySeats.length === 0 ? (
           <Card style={styles.card}>
-            <Card.Content style={{ alignItems: 'center', paddingVertical: 36 }}>
-              <Text style={{ fontSize: 44, marginBottom: 12 }}>🎫</Text>
-              <Text style={{ fontSize: 17, fontWeight: 'bold', color: '#1e293b', textAlign: 'center' }}>
+            <Card.Content style={{ alignItems: 'center', paddingVertical: 32 }}>
+              <Text style={{ fontSize: 40, marginBottom: 8 }}>🎫</Text>
+              <Text style={{ fontSize: 16, fontWeight: 'bold', color: '#1e293b', textAlign: 'center' }}>
                 No Thandal Seats Generated Yet
               </Text>
-              <Text style={{ color: '#64748b', textAlign: 'center', fontSize: 13, marginTop: 6, maxWidth: 360 }}>
-                Hello {currentUser?.username || 'Borrower'}, once you submit an EMI payment and Admin approves it, your official verified Thandal Seat receipt will be stamped with Admin Signature and displayed here.
+              <Text style={{ color: '#64748b', textAlign: 'center', fontSize: 12, marginTop: 4 }}>
+                Hello {currentUser?.username || 'Borrower'}, once you submit an EMI payment and your Admin approves it, your verified Thandal Seat stamped with your Admin's signature and serial number will appear here.
               </Text>
               <Button
                 mode="contained"
                 buttonColor="#4338ca"
-                style={{ marginTop: 16, borderRadius: 10 }}
+                style={{ marginTop: 14, borderRadius: 10, width: '100%' }}
                 onPress={() => navigation.navigate('QRPaymentTab')}
               >
                 Pay Due EMI
@@ -97,15 +106,21 @@ export default function DigitalSeatScreen({ navigation }: any) {
               <Card.Content>
                 <View style={styles.headerRow}>
                   <View>
-                    <Text style={styles.seatNo}>SEAT NUMBER: {seat.seatNumber}</Text>
-                    <Text style={styles.customerName}>{seat.customerName}</Text>
+                    <Text style={styles.seatNo}>SEAT NUMBER: #{seat.serialNumber || seat.seatNumber}</Text>
+                    <Text style={styles.customerName}>{seat.borrowerName || seat.customerName}</Text>
                   </View>
-                  <Chip icon="check-decagram" style={{ backgroundColor: '#dcfce7' }}>
-                    <Text style={{ color: '#15803d', fontSize: 11, fontWeight: 'bold' }}>VERIFIED & SIGNED ✓</Text>
+                  <Chip icon="check-decagram" compact style={{ backgroundColor: '#dcfce7' }}>
+                    <Text style={{ color: '#15803d', fontSize: 10, fontWeight: 'bold' }}>VERIFIED ✓</Text>
                   </Chip>
                 </View>
 
                 <Surface style={styles.receiptBody} elevation={1}>
+                  <View style={styles.row}>
+                    <Text style={styles.label}>Serial Number:</Text>
+                    <Text style={[styles.val, { color: '#4338ca', fontWeight: 'bold' }]}>
+                      {seat.serialNumber || seat.seatNumber}
+                    </Text>
+                  </View>
                   <View style={styles.row}>
                     <Text style={styles.label}>Paid Amount:</Text>
                     <Text style={styles.amountVal}>₹{(seat.amount || 0).toLocaleString('en-IN')}</Text>
@@ -116,7 +131,7 @@ export default function DigitalSeatScreen({ navigation }: any) {
                   </View>
                   <View style={styles.row}>
                     <Text style={styles.label}>Payment Mode:</Text>
-                    <Text style={styles.val}>{seat.paymentMode}</Text>
+                    <Text style={styles.val}>{seat.paymentMode || seat.paymentMethod || 'UPI'}</Text>
                   </View>
                   <View style={styles.row}>
                     <Text style={styles.label}>Loan Reference:</Text>
@@ -124,9 +139,9 @@ export default function DigitalSeatScreen({ navigation }: any) {
                   </View>
 
                   <View style={styles.signatureBox}>
-                    <Text style={styles.sigLabel}>Admin Signature:</Text>
+                    <Text style={styles.sigLabel}>Admin Official Stamp:</Text>
                     <Text style={styles.signatureText}>
-                      ✍️ {seat.adminSignature || paymentSettings.adminSignature || 'Thamizhprabha Admin Signature'}
+                      ✍️ {seat.adminSignature || paymentSettings.adminSignature || 'Official Admin Signature'}
                     </Text>
                   </View>
                 </Surface>
@@ -135,7 +150,7 @@ export default function DigitalSeatScreen({ navigation }: any) {
                   mode="contained"
                   buttonColor="#312e81"
                   icon="file-pdf-box"
-                  style={{ marginTop: 12, borderRadius: 10 }}
+                  style={{ marginTop: 10, borderRadius: 10, width: '100%' }}
                   onPress={() => handleDownloadSeatPdf(seat)}
                 >
                   Download PDF Seat Receipt
@@ -150,90 +165,99 @@ export default function DigitalSeatScreen({ navigation }: any) {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    padding: 16,
-    maxWidth: 700,
+  mainWrapper: {
+    flex: 1,
+    backgroundColor: '#f8fafc',
+  },
+  contentContainer: {
+    padding: 12,
+    maxWidth: 480,
     alignSelf: 'center',
     width: '100%',
+    paddingBottom: 24,
   },
-  topHeader: {
+  topHeaderBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 16,
+    marginBottom: 12,
+  },
+  hamburgerBtn: {
+    padding: 6,
   },
   headerTitle: {
-    fontSize: 20,
+    fontSize: 18,
     fontWeight: 'bold',
     color: '#0f172a',
   },
   headerSubtitle: {
-    fontSize: 12,
+    fontSize: 11,
     color: '#64748b',
   },
   card: {
-    borderRadius: 16,
+    borderRadius: 14,
     backgroundColor: '#ffffff',
+    width: '100%',
   },
   seatCard: {
-    marginBottom: 16,
-    borderRadius: 16,
+    marginBottom: 12,
+    borderRadius: 14,
     borderLeftWidth: 4,
-    borderLeftColor: '#312e81',
+    borderLeftColor: '#4338ca',
     backgroundColor: '#ffffff',
+    width: '100%',
   },
   headerRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 12,
+    marginBottom: 10,
   },
   seatNo: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: 'bold',
-    color: '#312e81',
+    color: '#4338ca',
   },
   customerName: {
-    fontSize: 17,
+    fontSize: 14,
     fontWeight: 'bold',
     color: '#0f172a',
   },
   receiptBody: {
-    padding: 14,
-    borderRadius: 12,
+    padding: 12,
+    borderRadius: 10,
     backgroundColor: '#f8fafc',
   },
   row: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginVertical: 4,
+    marginVertical: 3,
   },
   label: {
-    fontSize: 13,
+    fontSize: 12,
     color: '#64748b',
   },
   amountVal: {
-    fontSize: 18,
+    fontSize: 16,
     fontWeight: 'bold',
-    color: '#16a34a',
+    color: '#15803d',
   },
   val: {
-    fontSize: 14,
-    fontWeight: 'bold',
+    fontSize: 12,
+    fontWeight: '600',
     color: '#334155',
   },
   signatureBox: {
-    marginTop: 10,
-    paddingTop: 8,
+    marginTop: 8,
+    paddingTop: 6,
     borderTopWidth: 1,
     borderTopColor: '#e2e8f0',
   },
   sigLabel: {
-    fontSize: 11,
+    fontSize: 10,
     color: '#64748b',
   },
   signatureText: {
-    fontSize: 13,
+    fontSize: 12,
     fontStyle: 'italic',
     fontWeight: 'bold',
     color: '#312e81',

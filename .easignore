@@ -1,0 +1,11 @@
+# EAS Ignore: Exclude only big binary files and caches
+*.apk
+*.aab
+THANDAL_APP.apk
+node_modules/
+.expo/
+dist/
+web-build/
+server/
+.claude/
+.git/
