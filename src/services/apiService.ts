@@ -38,15 +38,24 @@ const request = async <T = any>(
   const headers: Record<string, string> = { Authorization: `Bearer ${token || ''}` };
   if (!isFormData) headers['Content-Type'] = 'application/json';
 
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 12000); // 12-second timeout
+
   try {
     const res = await fetch(`${API_BASE_URL}${endpoint}`, {
       method,
       headers,
       body: body ? (isFormData ? (body as any) : JSON.stringify(body)) : undefined,
+      signal: controller.signal,
     });
+    clearTimeout(timeoutId);
     const json = await res.json();
     return json;
   } catch (err: any) {
+    clearTimeout(timeoutId);
+    if (err.name === 'AbortError') {
+      return { success: false, message: 'Request timed out. Please check your network connection.' };
+    }
     return { success: false, message: err.message || 'Network error. Check server connection.' };
   }
 };

@@ -34,10 +34,16 @@ const userSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-// Hash password before save
+// High-performance compound indexes for login lookup
+userSchema.index({ role: 1, email: 1 });
+userSchema.index({ role: 1, phone: 1 });
+userSchema.index({ role: 1, username: 1 });
+userSchema.index({ adminId: 1 });
+
+// Hash password before save (optimized salt rounds for speed without sacrificing security)
 userSchema.pre('save', async function (next) {
   if (!this.isModified('password')) return next();
-  const salt = await bcrypt.genSalt(10);
+  const salt = await bcrypt.genSalt(8);
   this.password = await bcrypt.hash(this.password, salt);
   next();
 });

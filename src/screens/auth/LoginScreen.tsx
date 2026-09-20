@@ -103,9 +103,7 @@ export default function LoginScreen({ navigation }: any) {
         if (res.success && res.user) {
           setSuccessMessage('Admin registered successfully! Logging in...');
           dispatch(syncUser(res.user));
-          setTimeout(() => {
-            dispatch(loginSuccess(res.user!));
-          }, 300);
+          dispatch(loginSuccess(res.user));
         } else {
           setErrorMessage(res.message || 'Registration failed.');
         }
@@ -215,9 +213,7 @@ export default function LoginScreen({ navigation }: any) {
         if (res.success && res.user) {
           setSuccessMessage('Borrower registered successfully! Proceeding to Terms Agreement...');
           dispatch(syncUser(res.user));
-          setTimeout(() => {
-            dispatch(loginSuccess(res.user!));
-          }, 300);
+          dispatch(loginSuccess(res.user));
         } else {
           setErrorMessage(res.message || 'Registration failed.');
         }

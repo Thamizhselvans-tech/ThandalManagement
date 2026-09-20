@@ -14,9 +14,11 @@ const generateToken = (user) =>
     { expiresIn: process.env.JWT_EXPIRE || '30d' }
   );
 
-// Helper: record login event
-const recordLogin = async (data) => {
-  try { await LoginHistory.create(data); } catch (e) { /* non-fatal */ }
+// Helper: record login event asynchronously in background so response is instant
+const recordLogin = (data) => {
+  setImmediate(async () => {
+    try { await LoginHistory.create(data); } catch (e) { /* non-fatal */ }
+  });
 };
 
 // POST /api/auth/register/admin
