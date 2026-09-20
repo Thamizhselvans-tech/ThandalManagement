@@ -17,7 +17,6 @@ import {
   setAgreements,
   setDigitalSeats,
   setNotifications,
-  updatePaymentSettings,
 } from './src/redux/slices/thandalSlice';
 
 // Core wrapper that connects context theme to PaperProvider and syncs with Firebase
@@ -28,61 +27,30 @@ const AppContent = () => {
   const isDesktopWeb = Platform.OS === 'web' && width > 600;
 
   useEffect(() => {
-    // 1. Subscribe to registered users
-    const unsubUsers = FirebaseService.subscribeToUsers((users) => {
-      const realUsers = users.filter((u) => u.id !== 'user_1');
-      dispatch(setUsers(realUsers));
-    });
-
-    // 2. Subscribe to loans
-    const unsubLoans = FirebaseService.subscribeToLoans((loans) => {
-      const realLoans = loans.filter((l) => l.userId !== 'user_1');
-      dispatch(setLoans(realLoans));
-    });
-
-    // 3. Subscribe to payments
-    const unsubPayments = FirebaseService.subscribeToPayments((payments) => {
-      const realPayments = payments.filter((p) => p.userId !== 'user_1');
-      dispatch(setPayments(realPayments));
-    });
-
-    // 4. Subscribe to fines
-    const unsubFines = FirebaseService.subscribeToFines((fines) => {
-      dispatch(setFines(fines));
-    });
-
-    // 5. Subscribe to agreements
-    const unsubAgreements = FirebaseService.subscribeToAgreements((agreements) => {
-      dispatch(setAgreements(agreements));
-    });
-
-    // 6. Subscribe to digital seats
-    const unsubSeats = FirebaseService.subscribeToDigitalSeats((seats) => {
-      dispatch(setDigitalSeats(seats));
-    });
-
-    // 7. Subscribe to notifications
-    const unsubNotifs = FirebaseService.subscribeToNotifications((notifs) => {
-      dispatch(setNotifications(notifs));
-    });
-
-    // 8. Subscribe to payment settings
-    const unsubSettings = FirebaseService.subscribeToPaymentSettings((settings) => {
-      if (settings) {
-        dispatch(updatePaymentSettings(settings));
+    // Load all data from MongoDB Atlas API on app start
+    const loadInitialData = async () => {
+      try {
+        const [users, loans, payments, fines, agreements, seats, notifs] = await Promise.all([
+          FirebaseService.getUsers(),
+          FirebaseService.getLoans(),
+          FirebaseService.getPayments(),
+          FirebaseService.getFines(),
+          FirebaseService.getAgreements(),
+          FirebaseService.getDigitalSeats(),
+          FirebaseService.getNotifications(),
+        ]);
+        dispatch(setUsers(users.filter((u) => u.id !== 'user_1')));
+        dispatch(setLoans(loans.filter((l) => l.userId !== 'user_1')));
+        dispatch(setPayments(payments.filter((p) => p.userId !== 'user_1')));
+        dispatch(setFines(fines));
+        dispatch(setAgreements(agreements));
+        dispatch(setDigitalSeats(seats));
+        dispatch(setNotifications(notifs));
+      } catch (err) {
+        // Not logged in yet — screens will load their own data after login
       }
-    });
-
-    return () => {
-      if (typeof unsubUsers === 'function') unsubUsers();
-      if (typeof unsubLoans === 'function') unsubLoans();
-      if (typeof unsubPayments === 'function') unsubPayments();
-      if (typeof unsubFines === 'function') unsubFines();
-      if (typeof unsubAgreements === 'function') unsubAgreements();
-      if (typeof unsubSeats === 'function') unsubSeats();
-      if (typeof unsubNotifs === 'function') unsubNotifs();
-      if (typeof unsubSettings === 'function') unsubSettings();
     };
+    loadInitialData();
   }, [dispatch]);
 
   return (

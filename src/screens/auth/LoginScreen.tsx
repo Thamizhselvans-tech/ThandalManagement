@@ -107,7 +107,7 @@ export default function LoginScreen({ navigation }: any) {
             dispatch(loginSuccess(res.user!));
           }, 300);
         } else {
-          setErrorMessage(res.message);
+          setErrorMessage(res.message || 'Registration failed.');
         }
       } catch (err: any) {
         setErrorMessage(err.message || 'Admin registration failed.');
@@ -132,7 +132,7 @@ export default function LoginScreen({ navigation }: any) {
           dispatch(syncUser(res.user));
           dispatch(loginSuccess(res.user));
         } else {
-          setErrorMessage(res.message);
+          setErrorMessage(res.message || 'Login failed.');
         }
       } catch (err: any) {
         setErrorMessage(err.message || 'Authentication failed. Please check your credentials.');
@@ -219,7 +219,7 @@ export default function LoginScreen({ navigation }: any) {
             dispatch(loginSuccess(res.user!));
           }, 300);
         } else {
-          setErrorMessage(res.message);
+          setErrorMessage(res.message || 'Registration failed.');
         }
       } catch (err: any) {
         setErrorMessage(err.message || 'Registration failed. Please try again.');
@@ -245,7 +245,7 @@ export default function LoginScreen({ navigation }: any) {
           dispatch(syncUser(res.user));
           dispatch(loginSuccess(res.user));
         } else {
-          setErrorMessage(res.message);
+          setErrorMessage(res.message || 'Login failed.');
         }
       } catch (err: any) {
         setErrorMessage(err.message || 'Login failed. Please check your credentials.');
@@ -289,7 +289,7 @@ export default function LoginScreen({ navigation }: any) {
         dispatch(syncUser(res.user));
         dispatch(loginSuccess(res.user));
       } else {
-        setErrorMessage(res.message);
+        setErrorMessage(res.message || 'History Owner login failed.');
       }
     } catch (err: any) {
       setErrorMessage(err.message || 'History Owner authentication failed.');

@@ -132,7 +132,7 @@ export default function ImagePickerUploader({
                 📄 {pickedImage.fileName}
               </Text>
               <Text style={styles.fileSizeText}>
-                ({(pickedImage.fileSize / (1024 * 1024)).toFixed(2)} MB)
+                ({((pickedImage.fileSize || 0) / (1024 * 1024)).toFixed(2)} MB)
               </Text>
             </View>
           )}

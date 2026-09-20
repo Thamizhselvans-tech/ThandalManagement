@@ -87,7 +87,7 @@ export default function HistoryOwnerScreen({ navigation }: any) {
         setShowPasswordDialog(false);
         Alert.alert('Security Update', '✅ History Owner password successfully updated! Please remember your new password.');
       } else {
-        setPasswordError(res.message);
+        setPasswordError(res.message || 'Failed to update password.');
       }
     } catch (e: any) {
       setPasswordError(e?.message || 'Failed to update password.');

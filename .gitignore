@@ -46,5 +46,6 @@ yarn-error.*
 /android
 
 # server & ide
-server/
+server/node_modules/
+server/uploads/
 .claude/

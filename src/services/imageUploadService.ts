@@ -1,230 +1,106 @@
-import { Platform } from 'react-native';
+// Image Upload Service — uses MongoDB Atlas API server instead of Firebase Storage
 import * as ImagePicker from 'expo-image-picker';
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
-import { storage } from '../config/firebase';
+import { ApiService } from './apiService';
 
 export interface PickedImageResult {
-  file?: File | Blob;
   uri: string;
-  previewUrl: string;
-  fileName: string;
-  fileSize: number;
-  mimeType: string;
+  previewUrl?: string;
+  width?: number;
+  height?: number;
   base64?: string;
+  fileName?: string;
+  fileSize?: number;
 }
 
-const ALLOWED_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp'];
-const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
-
-export class ImageUploadService {
-  /**
-   * Opens the device gallery or camera on Android, iOS, and Web using expo-image-picker.
-   * Falls back to standard browser file picker if needed.
-   * Returns null if user cancelled.
-   */
-  static async pickImage(source: 'gallery' | 'camera' = 'gallery'): Promise<PickedImageResult | null> {
+export const ImageUploadService = {
+  requestPermissions: async (): Promise<boolean> => {
     try {
+      const { status: cameraStatus } = await ImagePicker.requestCameraPermissionsAsync();
+      const { status: mediaStatus } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      return cameraStatus === 'granted' && mediaStatus === 'granted';
+    } catch {
+      return false;
+    }
+  },
+
+  pickImage: async (source: 'gallery' | 'camera'): Promise<PickedImageResult | null> => {
+    try {
+      let result: ImagePicker.ImagePickerResult;
+
+      const options: ImagePicker.ImagePickerOptions = {
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.7,
+      };
+
       if (source === 'camera') {
-        // Request camera permissions on native devices
-        if (Platform.OS !== 'web') {
-          const cameraPerm = await ImagePicker.requestCameraPermissionsAsync();
-          if (!cameraPerm.granted) {
-            alert('Camera permission is required to take photos.');
-            return null;
-          }
+        const { status } = await ImagePicker.requestCameraPermissionsAsync();
+        if (status !== 'granted') {
+          throw new Error('Camera permission is required to take photos.');
         }
-
-        const result = await ImagePicker.launchCameraAsync({
-          mediaTypes: ['images'],
-          allowsEditing: true,
-          quality: 0.8,
-          base64: true,
-        });
-
-        if (result.canceled || !result.assets || result.assets.length === 0) {
-          return null;
-        }
-
-        const asset = result.assets[0];
-        const fileName = asset.fileName || `camera_${Date.now()}.jpg`;
-        const mimeType = asset.mimeType || 'image/jpeg';
-        const fileSize = asset.fileSize || 500000;
-
-        return {
-          uri: asset.uri,
-          previewUrl: asset.uri,
-          fileName,
-          fileSize,
-          mimeType,
-          base64: asset.base64 || undefined,
-        };
+        result = await ImagePicker.launchCameraAsync(options);
       } else {
-        // Gallery / Photo Picker
-        if (Platform.OS !== 'web') {
-          const mediaPerm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-          if (!mediaPerm.granted) {
-            alert('Photo gallery permission is required to select photos.');
-            return null;
-          }
+        const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (status !== 'granted') {
+          throw new Error('Photo gallery permission is required to select photos.');
         }
-
-        const result = await ImagePicker.launchImageLibraryAsync({
-          mediaTypes: ['images'],
-          allowsEditing: true,
-          quality: 0.8,
-          base64: true,
-        });
-
-        if (result.canceled || !result.assets || result.assets.length === 0) {
-          return null;
-        }
-
-        const asset = result.assets[0];
-        const fileName = asset.fileName || `photo_${Date.now()}.jpg`;
-        const mimeType = asset.mimeType || 'image/jpeg';
-        const fileSize = asset.fileSize || 500000;
-
-        return {
-          uri: asset.uri,
-          previewUrl: asset.uri,
-          fileName,
-          fileSize,
-          mimeType,
-          base64: asset.base64 || undefined,
-        };
-      }
-    } catch (pickerError: any) {
-      console.warn('Expo ImagePicker notice, attempting fallback:', pickerError);
-
-      // Fallback for Web browser environments if expo picker had issues
-      if (typeof document !== 'undefined') {
-        return new Promise((resolve, reject) => {
-          const input = document.createElement('input');
-          input.type = 'file';
-          input.accept = 'image/jpeg,image/png,image/jpg,image/webp';
-          input.style.display = 'none';
-
-          if (source === 'camera') {
-            input.capture = 'environment';
-          }
-
-          input.onchange = async (event: any) => {
-            const files = event.target?.files;
-            if (!files || files.length === 0) {
-              resolve(null);
-              return;
-            }
-
-            const file: File = files[0];
-            const previewUrl = URL.createObjectURL(file);
-
-            resolve({
-              file,
-              uri: previewUrl,
-              previewUrl,
-              fileName: file.name || 'image.jpg',
-              fileSize: file.size,
-              mimeType: file.type || 'image/jpeg',
-            });
-          };
-
-          document.body.appendChild(input);
-          input.click();
-          setTimeout(() => {
-            if (document.body.contains(input)) {
-              document.body.removeChild(input);
-            }
-          }, 60000);
-        });
+        result = await ImagePicker.launchImageLibraryAsync(options);
       }
 
-      throw new Error(pickerError.message || 'Could not open image picker on this device.');
-    }
-  }
-
-  /**
-   * Uploads an image (PickedImageResult / File / Blob / URI) to Firebase Storage.
-   * Returns the live download URL.
-   */
-  static async uploadImage(
-    imageInput: PickedImageResult | File | Blob | string,
-    storagePath: string,
-    onProgress?: (progressPercent: number) => void
-  ): Promise<string> {
-    try {
-      if (onProgress) onProgress(20);
-
-      const storageRef = ref(storage, storagePath);
-      let blobToUpload: Blob | null = null;
-      let mimeType = 'image/jpeg';
-      let base64Fallback = '';
-
-      if (typeof imageInput === 'object' && 'previewUrl' in imageInput) {
-        const item = imageInput as PickedImageResult;
-        mimeType = item.mimeType || 'image/jpeg';
-        if (item.base64) {
-          base64Fallback = `data:${mimeType};base64,${item.base64}`;
-        }
-
-        if (item.file) {
-          blobToUpload = item.file;
-        } else if (item.uri) {
-          try {
-            const response = await fetch(item.uri);
-            blobToUpload = await response.blob();
-          } catch (fetchErr) {
-            console.warn('Could not fetch blob from local URI, using base64:', fetchErr);
-          }
-        }
-      } else if (imageInput instanceof Blob) {
-        blobToUpload = imageInput;
-        mimeType = (imageInput as any).type || 'image/jpeg';
-      } else if (typeof imageInput === 'string') {
-        if (imageInput.startsWith('data:')) {
-          base64Fallback = imageInput;
-        } else {
-          try {
-            const response = await fetch(imageInput);
-            blobToUpload = await response.blob();
-          } catch (e) {
-            console.warn('Fetch string URI failed:', e);
-          }
-        }
+      if (result.canceled || !result.assets || result.assets.length === 0) {
+        return null;
       }
 
-      if (blobToUpload) {
-        if (onProgress) onProgress(50);
-        const snapshot = await uploadBytes(storageRef, blobToUpload, { contentType: mimeType });
-        if (onProgress) onProgress(85);
-        const downloadUrl = await getDownloadURL(snapshot.ref);
-        if (onProgress) onProgress(100);
-        return downloadUrl;
-      }
-
-      if (base64Fallback) {
-        if (onProgress) onProgress(100);
-        return base64Fallback;
-      }
-
-      return typeof imageInput === 'object' && 'previewUrl' in imageInput
-        ? (imageInput as PickedImageResult).previewUrl
-        : String(imageInput);
+      const asset = result.assets[0];
+      return {
+        uri: asset.uri,
+        previewUrl: asset.uri,
+        width: asset.width,
+        height: asset.height,
+        fileName: asset.fileName || 'photo.jpg',
+        fileSize: asset.fileSize || 0,
+      };
     } catch (err: any) {
-      console.warn('Firebase Storage upload fallback triggered:', err);
-
-      if (typeof imageInput === 'object' && 'base64' in imageInput && (imageInput as PickedImageResult).base64) {
-        const item = imageInput as PickedImageResult;
-        const mime = item.mimeType || 'image/jpeg';
-        if (onProgress) onProgress(100);
-        return `data:${mime};base64,${item.base64}`;
-      }
-
-      if (typeof imageInput === 'object' && 'previewUrl' in imageInput) {
-        if (onProgress) onProgress(100);
-        return (imageInput as PickedImageResult).previewUrl;
-      }
-
-      return `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=IMAGE-${Date.now()}`;
+      throw new Error(err.message || 'Failed to select photo.');
     }
+  },
+
+  uploadImage: async (
+    image: PickedImageResult,
+    storagePath: string,
+    onProgress?: (progress: number) => void
+  ): Promise<string> => {
+    const fileName = image.fileName || `${Date.now()}_photo.jpg`;
+    const mimeType = image.uri.endsWith('.png') ? 'image/png' : 'image/jpeg';
+    onProgress?.(25);
+    const result: any = await ApiService.uploadImage(image.uri, fileName, mimeType);
+    onProgress?.(100);
+    if (!result.success || !result.url) {
+      throw new Error(result.message || 'Image upload failed. Server error.');
+    }
+    return result.url;
+  },
+};
+
+export const uploadImageToStorage = async (
+  fileUri: string,
+  storagePath: string,
+  onProgress?: (progress: number) => void
+): Promise<string | null> => {
+  try {
+    const fileName = `${Date.now()}_${storagePath.replace(/\//g, '_')}`;
+    const mimeType = fileUri.endsWith('.png') ? 'image/png' : fileUri.endsWith('.pdf') ? 'application/pdf' : 'image/jpeg';
+    onProgress?.(10);
+    const result = await ApiService.uploadImage(fileUri, fileName, mimeType);
+    onProgress?.(100);
+    return result.success && result.url ? result.url : null;
+  } catch (err) {
+    console.error('Image upload failed:', err);
+    return null;
   }
-}
+};
+
+export const deleteImageFromStorage = async (_url: string): Promise<void> => {
+  // Retained for interface compatibility
+};
